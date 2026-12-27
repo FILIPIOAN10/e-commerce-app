@@ -93,6 +93,7 @@ public class ProductImportServiceImpl implements ProductImportService {
         Long sellerId = authUtil.loggedInUserId();
 
         int created = 0;
+        int failed = 0;
         List<String> failures = new ArrayList<>();
         int lineNumber = 1; // header
 
@@ -108,6 +109,7 @@ public class ProductImportServiceImpl implements ProductImportService {
                 lineNumber++;
                 if (isBlankRow(cols)) continue;
                 if (cols.length < EXPECTED_COLUMNS) {
+                    failed++;
                     recordFailure(failures, lineNumber,
                             "row has " + cols.length + " columns, expected " + EXPECTED_COLUMNS);
                     continue;
@@ -116,6 +118,7 @@ public class ProductImportServiceImpl implements ProductImportService {
                     self.importRow(cols, sellerId);
                     created++;
                 } catch (RuntimeException e) {
+                    failed++;
                     recordFailure(failures, lineNumber, describe(e));
                 }
             }
@@ -123,7 +126,7 @@ public class ProductImportServiceImpl implements ProductImportService {
             throw new APIException("Failed to read CSV: " + e.getMessage());
         }
 
-        return summary(created, failures);
+        return summary(created, failed, failures);
     }
 
     /**
@@ -185,8 +188,6 @@ public class ProductImportServiceImpl implements ProductImportService {
     private static void recordFailure(List<String> failures, int line, String reason) {
         if (failures.size() < MAX_FAILURES_REPORTED) {
             failures.add("line " + line + ": " + reason);
-        } else if (failures.size() == MAX_FAILURES_REPORTED) {
-            failures.add("… further failures truncated");
         }
     }
 
@@ -196,12 +197,14 @@ public class ProductImportServiceImpl implements ProductImportService {
         return msg == null ? e.getClass().getSimpleName() : msg;
     }
 
-    private static String summary(int created, List<String> failures) {
-        if (failures.isEmpty()) {
+    /** {@code failed} counts every failed row; {@code failures} lists only the first ones. */
+    private static String summary(int created, int failed, List<String> failures) {
+        if (failed == 0) {
             return "Imported " + created + " products";
         }
         return "Imported " + created + " products; "
-             + failures.size() + " row(s) failed: "
-             + String.join("; ", failures);
+             + failed + " row(s) failed: "
+             + String.join("; ", failures)
+             + (failed > failures.size() ? "; … further failures truncated" : "");
     }
 }
