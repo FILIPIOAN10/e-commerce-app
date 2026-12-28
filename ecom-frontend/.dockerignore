@@ -1,3 +1,5 @@
 node_modules
 dist
 .git
+# A developer's own settings must not end up in an image.
+.env*

@@ -1,9 +1,10 @@
 import axios from "axios";
 import { currentLang, langPath } from "../utils/languagePath";
 import { removeKey } from "../utils/safeStorage";
+import { BACKEND_URL } from "../utils/backendUrl";
 
 const api = axios.create({
-    baseURL: `${import.meta.env.VITE_BACK_END_URL || "http://localhost:8080"}/api`,
+    baseURL: `${BACKEND_URL}/api`,
     withCredentials: true,
 });
 

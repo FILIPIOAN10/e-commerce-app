@@ -406,6 +406,25 @@ Expected Result: The second browser is signed out at once. The wrong code is ref
 
 Why it matters: a reset used to change the password and nothing else, so an intruder's refresh token kept working for a week. Every refresh token now goes, and since an access token is never looked up, a per-user cutoff in Redis refuses those issued before the reset. Changing the password does the same and gives the current device a new session. Turning 2FA off, or enrolling a second authenticator over the first, took only an open session, which is the very thing 2FA exists to distrust; both now need the current code, on the same attempt counter as sign-in. A 2FA login also never sent its refresh cookie, so those users were signed out after fifteen minutes. Social login was the widest gap: it marked any account with a matching address as verified, so someone could register a stranger's address, wait for them to arrive with Google, and then sign in with the password they had chosen. Now an account nobody proved loses every credential before its owner is let in. Changing the email in the profile makes it unproven again, or the same trick works from there. Accounts are matched on provider and id together, on an address only when the provider has verified it, and never on `<login>@github.com`, which handed an account to whoever took over a GitHub name its owner gave up. Trade-offs: someone who registered, never confirmed and later uses Google has to set a password again; and a lost authenticator can no longer be removed from a browser that is still signed in, as there are no recovery codes yet. `AccountSecurityTest` covers all of this through the real security chain.
 
+15. The Production Edge (One Address Between the Browser and the Shop)
+What to test: That the production stack serves the shop over HTTPS on one address, that every visitor has their own rate limit, and that uploads outlive a deploy.
+
+Prerequisites: `docker-compose.prod.yml` running on a host with a public name, `.env` filled in from `.env.example` (see `docs/deployment.md`).
+
+Steps:
+
+Open `http://<domain>`, then sign in and look at the network tab.
+
+Send six wrong sign-ins within a minute from one connection, adding an invented `X-Forwarded-For` header to the last one. Then try from another connection.
+
+Press "Login with Google".
+
+Upload a product image, run `docker compose -f docker-compose.prod.yml up -d --force-recreate backend`, and open the image again.
+
+Expected Result: The browser is moved to HTTPS with a valid certificate, and requests go to `/api/...`. The sixth sign-in gets a 429 whatever the header says, and the other connection is not affected. Google is given `https://<domain>/login/oauth2/code/google`. The image is still there.
+
+Why it matters: the backend only ever saw nginx's address, so the five-a-minute sign-in limit was shared by the whole shop and one person could lock everybody out. The obvious fix, reading the first entry of `X-Forwarded-For`, trades that for no limit at all, because the visitor writes that entry. Tomcat now reads the header from the right and stops at the first address that is not a private one, which is the one nginx saw; the same setting makes the Google redirect address `https`. Four things were wrong only in the production build, so no test saw them: the API address came out as `/api/api`, social login was answered with the shop's own index page, the Stripe key was never passed to the build so the card form could not appear, and uploaded files lived inside the container that each deploy replaces. The image build now stops when the Stripe key is missing. nginx gets and renews its own Let's Encrypt certificate; with `EDGE_MODE=plain` it leaves HTTPS to whatever stands in front. Trade-off: a proxy that connects from a public address has to be listed by hand, or its visitors share one limit again. `RateLimitClientAddressTest` reads the setting from the production profile itself.
+
 ## Getting Started
  
 ### Prerequisites

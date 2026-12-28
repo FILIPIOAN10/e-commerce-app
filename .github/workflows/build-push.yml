@@ -125,6 +125,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # Baked into the bundle, so a missing key cannot be fixed on the server: the
+      # shop goes live with a card form that never appears. A secret key pasted
+      # here by mistake would be published to every visitor.
+      - name: Check the Stripe publishable key
+        env:
+          KEY: ${{ vars.VITE_STRIPE_PUBLISHABLE_KEY }}
+        run: |
+          case "$KEY" in
+            pk_*) ;;
+            "") echo "::error::Set the repository variable VITE_STRIPE_PUBLISHABLE_KEY (Settings > Secrets and variables > Actions > Variables)."; exit 1 ;;
+            *) echo "::error::VITE_STRIPE_PUBLISHABLE_KEY must be a publishable key (pk_...)."; exit 1 ;;
+          esac
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -165,7 +178,8 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VITE_BACK_END_URL=${{ vars.VITE_BACK_END_URL || '/api' }}
+            VITE_BACK_END_URL=${{ vars.VITE_BACK_END_URL }}
+            VITE_STRIPE_PUBLISHABLE_KEY=${{ vars.VITE_STRIPE_PUBLISHABLE_KEY }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

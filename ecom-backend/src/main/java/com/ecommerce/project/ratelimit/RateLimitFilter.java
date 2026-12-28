@@ -5,7 +5,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -27,9 +26,6 @@ public class RateLimitFilter  extends OncePerRequestFilter {
 
     private final RedisRateLimitService redisRateLimitService;
     private final List<RateLimitRule> rateLimitRules;
-
-    @Value("${rate.limit.trust-x-forwarded-for:false}")
-    private boolean trustXForwardedFor;
 
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
 
@@ -85,11 +81,13 @@ public class RateLimitFilter  extends OncePerRequestFilter {
         return "ip" + clientIp(request);
     }
 
+    /**
+     * Never read from X-Forwarded-For here. Its first entry is whatever the caller
+     * typed, so trusting it hands out a fresh allowance per request. Behind the
+     * proxy, Tomcat has already replaced the remote address with the real one
+     * (server.forward-headers-strategy in the prod profile).
+     */
     private String clientIp(HttpServletRequest request){
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if(trustXForwardedFor && forwardedFor != null && !forwardedFor.isBlank()){
-            return forwardedFor.split(",")[0].trim();
-        }
         return request.getRemoteAddr();
     }
 

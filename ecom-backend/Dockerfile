@@ -23,8 +23,10 @@ RUN apk update && apk upgrade --no-cache
 WORKDIR /app
 
 RUN addgroup -S spring && adduser -S spring -G spring && \
-    mkdir -p images && chown -R spring:spring /app
+    mkdir -p images dispute-evidence && chown -R spring:spring /app
 
+# A named volume copies the owner of the directory it is mounted on, so both of
+# the ones docker-compose.prod.yml mounts have to exist here, owned by spring.
 USER spring
 
 COPY --from=builder /build/target/*.jar app.jar

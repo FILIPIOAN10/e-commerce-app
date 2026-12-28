@@ -1,8 +1,15 @@
 # ── Build stage ──
 FROM node:22-alpine AS builder
 
-ARG VITE_BACK_END_URL=/api
+# Origin of the backend, without a path. Empty means the origin the page came
+# from, which is what nginx in front of the stack needs.
+ARG VITE_BACK_END_URL=
 ENV VITE_BACK_END_URL=${VITE_BACK_END_URL}
+
+# Public by design (pk_...), and baked into the bundle: without it the card form
+# never appears.
+ARG VITE_STRIPE_PUBLISHABLE_KEY=
+ENV VITE_STRIPE_PUBLISHABLE_KEY=${VITE_STRIPE_PUBLISHABLE_KEY}
 
 WORKDIR /build
 COPY package.json package-lock.json ./

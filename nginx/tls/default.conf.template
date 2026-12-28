@@ -1,0 +1,44 @@
+# EDGE_MODE=tls (the default): nginx faces the internet and gets its own
+# certificate from Let's Encrypt, renewing it by itself. ${DOMAIN} has to point
+# at this host and port 80 has to be reachable, or the challenge cannot succeed.
+include /etc/nginx/shop/upstreams.conf;
+
+acme_issuer letsencrypt {
+    uri        ${ACME_DIRECTORY};
+    state_path /var/lib/nginx-acme;
+    accept_terms_of_service;
+}
+
+map $scheme $edge_proto {
+    default $scheme;
+}
+
+server {
+    listen 80 default_server;
+
+    # Plain HTTP on purpose: deploy.yml asks for this on http://localhost.
+    location = /actuator/health {
+        proxy_pass http://backend;
+    }
+
+    # Inside a location, not at server level: there it would answer before the
+    # ACME module sees the challenge request.
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl default_server;
+    http2 on;
+    server_name ${DOMAIN};
+
+    acme_certificate          letsencrypt;
+    ssl_certificate           $acme_certificate;
+    ssl_certificate_key       $acme_certificate_key;
+    ssl_certificate_cache     max=2;
+    ssl_protocols             TLSv1.2 TLSv1.3;
+    ssl_session_cache         shared:tls:10m;
+
+    include /etc/nginx/shop/shop.conf;
+}

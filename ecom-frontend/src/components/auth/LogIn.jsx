@@ -13,6 +13,7 @@ import { FaGithub } from "react-icons/fa";
 import { FcGoogle } from "react-icons/fc";
 import Verify2FALogin from "./Verify2FALogin";
 import { writeJson } from "../../utils/safeStorage";
+import { BACKEND_URL } from "../../utils/backendUrl";
 
 
 const LogIn = () => {
@@ -138,7 +139,7 @@ const LogIn = () => {
                 <div className="flex flex-col gap-2 mt-2">
 
                     <a
-                        href={`${import.meta.env.VITE_BACK_END_URL || "http://localhost:8080"}/oauth2/authorization/github`}
+                        href={`${BACKEND_URL}/oauth2/authorization/github`}
                         className="w-full flex items-center justify-center gap-2 bg-black text-white py-2 rounded-md hover:opacity-80 transition font-medium"
                     >
                         <FaGithub className="text-xl" />
@@ -146,7 +147,7 @@ const LogIn = () => {
                     </a>
 
                     <a
-                        href={`${import.meta.env.VITE_BACK_END_URL || "http://localhost:8080"}/oauth2/authorization/google`}
+                        href={`${BACKEND_URL}/oauth2/authorization/google`}
                         className="w-full flex items-center justify-center gap-2 bg-red-500 text-white py-2 rounded-md hover:opacity-80 transition font-medium"
                     >
                         {/* Adăugăm un fundal alb mic rotund în spatele iconiței Google dacă vrei să se vadă perfect pe roșu, sau o lăsăm simplă */}

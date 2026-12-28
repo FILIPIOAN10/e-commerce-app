@@ -1,7 +1,6 @@
 import SockJS from "sockjs-client";
 import { Client } from "@stomp/stompjs";
-
-const BACKEND_URL = import.meta.env.VITE_BACK_END_URL || "http://localhost:8080";
+import { BACKEND_URL } from "../utils/backendUrl";
 
 let stompClient = null;
 let onNotificationCallback = null;
