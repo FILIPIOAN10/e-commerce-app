@@ -8,6 +8,7 @@ import com.ecommerce.project.payload.AuthenticationResult;
 import com.ecommerce.project.repository.UserRepository;
 import com.ecommerce.project.security.jwt.JwtUtils;
 import com.ecommerce.project.security.redis.RefreshTokenService;
+import com.ecommerce.project.security.redis.TokenBlacklistService;
 import com.ecommerce.project.security.redis.TwoFactorAttemptService;
 import com.ecommerce.project.security.response.UserInfoResponse;
 import com.ecommerce.project.security.services.UserDetailsImpl;
@@ -52,6 +53,9 @@ class TwoFactorServiceTest {
 
     @Mock
     private TwoFactorAttemptService twoFactorAttemptService;
+
+    @Mock
+    private TokenBlacklistService tokenBlacklistService;
 
     @InjectMocks
     private TwoFactorServiceImpl twoFactorService;
@@ -132,8 +136,9 @@ class TwoFactorServiceTest {
         user.setTwoFactorSecret("SECRETKEY");
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(userRepository.save(any(User.class))).thenReturn(user);
+        when(totpService.verifyCode("SECRETKEY", 123456)).thenReturn(true);
 
-        twoFactorService.disable2FA(1L);
+        twoFactorService.disable2FA(1L, 123456);
 
         assertFalse(user.isTwoFactorEnabled());
         assertNull(user.getTwoFactorSecret());
@@ -186,6 +191,7 @@ class TwoFactorServiceTest {
     @Test
     @DisplayName("complete2FALogin throws for invalid TOTP code")
     void complete2FALogin_invalidCode_throws() {
+        user.setTwoFactorEnabled(true);
         user.setTwoFactorSecret("SECRETKEY");
 
         when(jwtUtils.validateTwoFactorToken("2fa-token")).thenReturn(true);
@@ -201,6 +207,7 @@ class TwoFactorServiceTest {
     @Test
     @DisplayName("a wrong code is counted, so the six-digit space cannot be walked")
     void complete2FALogin_invalidCode_countsTheAttempt() {
+        user.setTwoFactorEnabled(true);
         user.setTwoFactorSecret("SECRETKEY");
 
         when(jwtUtils.validateTwoFactorToken("2fa-token")).thenReturn(true);

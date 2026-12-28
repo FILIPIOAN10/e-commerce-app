@@ -35,6 +35,7 @@ public class RateLimitConfig {
                 // itself, which is what survives an attacker changing IP.
                 new RateLimitRule("verify-2fa-login", "POST", "/api/auth/public/verify-2fa-login", 5, oneMinute, RateLimitKeyType.IP),
                 new RateLimitRule("verify-2fa-enable", "POST", "/api/auth/verify-2fa", 5, oneMinute, RateLimitKeyType.USER),
+                new RateLimitRule("disable-2fa", "POST", "/api/auth/disable-2fa", 5, oneMinute, RateLimitKeyType.USER),
                 new RateLimitRule("order-payment", "POST", "/api/order/users/payments/*", 3, oneMinute, RateLimitKeyType.USER),
                 new RateLimitRule("product-search", "GET", "/api/public/products/keyword/*", 30, oneMinute, RateLimitKeyType.IP),
                 new RateLimitRule("product-search-query", "GET", "/api/public/products/search", 30, oneMinute, RateLimitKeyType.IP),

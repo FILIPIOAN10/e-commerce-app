@@ -54,7 +54,10 @@ const verify2FA = useCallback(async (code) => {
         setQrCode(null);
         return response.data;
     } catch (err) {
-        const errorMsg = err.response?.data || 'Invalid 2FA code';
+        // A plain string from the endpoint, an object from the rate limiter. The
+        // object must not reach the page: React cannot render one.
+        const data = err.response?.data;
+        const errorMsg = data?.message || (typeof data === 'string' && data) || 'Invalid 2FA code';
         setError(errorMsg);
         throw err;
     } finally {
@@ -62,11 +65,11 @@ const verify2FA = useCallback(async (code) => {
     }
 }, []);
 
-const disable2FA = useCallback(async () => {
+const disable2FA = useCallback(async (code) => {
     try {
         setLoading(true);
         setError(null);
-        const response = await api.post('/auth/disable-2fa'); // <- fix
+        const response = await api.post('/auth/disable-2fa', { code: parseInt(code, 10) });
         setIs2FAEnabled(false);
         return response.data;
     } catch (err) {

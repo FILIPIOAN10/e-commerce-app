@@ -11,7 +11,7 @@ public interface TwoFactorService {
 
     void enable2FA(Long userId);
 
-    void disable2FA(Long userId);
+    void disable2FA(Long userId, int code);
 
     AuthenticationResult complete2FALogin(String jwtToken, int code);
 }

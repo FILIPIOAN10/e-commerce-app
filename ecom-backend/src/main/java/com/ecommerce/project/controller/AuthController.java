@@ -7,8 +7,10 @@ import com.ecommerce.project.security.redis.RefreshTokenService;
 import com.ecommerce.project.security.request.LoginRequest;
 import com.ecommerce.project.security.request.SignupRequest;
 import com.ecommerce.project.security.response.MessageResponse;
+import com.ecommerce.project.security.response.UserInfoResponse;
 import com.ecommerce.project.service.AuthService;
 import com.ecommerce.project.service.EmailService;
+import com.ecommerce.project.service.ProfileService;
 import com.ecommerce.project.security.redis.LoginAttemptService;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -17,8 +19,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import com.ecommerce.project.security.redis.TokenBlacklistService;
@@ -42,16 +46,18 @@ public class AuthController {
     private final RefreshTokenService refreshTokenService;
     private final LoginAttemptService loginAttemptService;
     private final EmailService emailService;
+    private final ProfileService profileService;
 
     public AuthController(AuthService authService, JwtUtils jwtUtils, TokenBlacklistService tokenBlacklistService,
                           RefreshTokenService refreshTokenService, LoginAttemptService loginAttemptService,
-                          EmailService emailService) {
+                          EmailService emailService, ProfileService profileService) {
         this.authService = authService;
         this.jwtUtils = jwtUtils;
         this.tokenBlacklistService = tokenBlacklistService;
         this.refreshTokenService = refreshTokenService;
         this.loginAttemptService = loginAttemptService;
         this.emailService = emailService;
+        this.profileService = profileService;
     }
 
 
@@ -114,6 +120,30 @@ public class AuthController {
         else {
             return "";
         }
+    }
+
+    /**
+     * Returnează utilizatorul autentificat în aceeași formă ca răspunsul de la /signin.
+     * Pagina /oauth2/redirect are doar cookie-urile setate de OAuth2LoginSuccessHandler
+     * și o folosește ca să afle cine e logat. /api/auth/** e permitAll, deci 401 se
+     * verifică aici.
+     */
+    @Tag(name = "Authentication")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The signed-in user",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = UserInfoResponse.class))),
+            @ApiResponse(responseCode = "401", description = "No session",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = MessageResponse.class)))
+    })
+    @GetMapping("/user")
+    public ResponseEntity<?> currentUser(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new MessageResponse("Not authenticated"));
+        }
+        return ResponseEntity.ok(profileService.getCurrentUserDetails(authentication));
     }
 
     /**

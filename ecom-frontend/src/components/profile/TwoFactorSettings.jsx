@@ -10,6 +10,7 @@ const TwoFactorSettings = () => {
   const [statusLoading, setStatusLoading] = useState(true);
   const [successMessage, setSuccessMessage] = useState('');
   const [disableConfirm, setDisableConfirm] = useState(false);
+  const [disableCode, setDisableCode] = useState('');
   // Both handlers below queue a 3s "clear the success banner" timer. The
   // hook cancels an in-flight timer if the caller schedules another one, and
   // cancels whatever is pending on unmount.
@@ -33,15 +34,23 @@ const TwoFactorSettings = () => {
     fetchStatus();
   }, [fetchStatus]);
 
-  const handleDisable = async () => {
+  const closeDisable = () => {
+    setDisableConfirm(false);
+    setDisableCode('');
+    setError(null);
+  };
+
+  const handleDisable = async (e) => {
+    e.preventDefault();
     try {
-      await disable2FA();
+      await disable2FA(disableCode);
       setSuccessMessage('✓ Two-Factor Authentication has been disabled');
-      setDisableConfirm(false);
+      closeDisable();
       await fetchStatus();
       
       scheduleClearBanner();
     } catch (err) {
+      setDisableCode('');
       console.error('Error disabling 2FA:', err);
     }
   };
@@ -145,27 +154,43 @@ const TwoFactorSettings = () => {
                   Disable Two-Factor Authentication
                 </button>
               ) : (
-                <div className="confirm-section">
+                <form className="confirm-section" onSubmit={handleDisable}>
                   <p className="confirm-text">
                     ⚠ Are you sure you want to disable 2FA? Your account will be less secure.
                   </p>
+                  <label htmlFor="disable2faCode" className="confirm-text">
+                    Enter the 6-digit code from your authenticator app to confirm.
+                  </label>
+                  <input
+                    id="disable2faCode"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    className="disable-code-input"
+                    value={disableCode}
+                    onChange={(e) => setDisableCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    disabled={loading}
+                    autoFocus
+                  />
                   <div className="button-group">
                     <button
+                      type="submit"
                       className="btn btn-danger btn-danger-confirm"
-                      onClick={handleDisable}
-                      disabled={loading}
+                      disabled={loading || disableCode.length !== 6}
                     >
                       {loading ? 'Disabling...' : 'Yes, Disable 2FA'}
                     </button>
                     <button
+                      type="button"
                       className="btn btn-secondary"
-                      onClick={() => setDisableConfirm(false)}
+                      onClick={closeDisable}
                       disabled={loading}
                     >
                       Keep 2FA Enabled
                     </button>
                   </div>
-                </div>
+                </form>
               )}
             </div>
           ) : (

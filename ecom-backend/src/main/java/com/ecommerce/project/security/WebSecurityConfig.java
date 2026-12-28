@@ -32,6 +32,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import com.ecommerce.project.security.filter.CsrfCookieFilter;
+import com.ecommerce.project.service.FrontendUrls;
 import com.ecommerce.project.security.filter.ServiceApiKeyFilter;
 
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
@@ -50,11 +51,8 @@ public class WebSecurityConfig {
 
     private final AuthEntryPointJwt unauthorizedHandler;
 
-    @Value("${frontend.url}")
-    String frontEndUrl;
-
     /**
-     * Origins allowed through CORS. A list, not {@link #frontEndUrl} alone,
+     * Origins allowed through CORS. A list, not {@code frontend.url} alone,
      * because Vite silently moves to 5174/5175 when 5173 is taken and every
      * request from the new origin then failed preflight with no hint as to why.
      * Deployed profiles leave this at its default of {@code frontend.url}, so
@@ -176,7 +174,8 @@ public class WebSecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http, AuthTokenFilter authTokenFilter,
                                            RateLimitFilter rateLimitFilter,
-                                           @Lazy OAuth2LoginSuccessHandler oAuth2LoginSuccessHandler) throws Exception {
+                                           @Lazy OAuth2LoginSuccessHandler oAuth2LoginSuccessHandler,
+                                           FrontendUrls frontendUrls) throws Exception {
         CsrfTokenRequestAttributeHandler requestHandler =
                 new CsrfTokenRequestAttributeHandler();
         requestHandler.setCsrfRequestAttributeName("_csrf");
@@ -254,7 +253,7 @@ public class WebSecurityConfig {
                         .requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
                         .anyRequest().authenticated()).oauth2Login(oauth2 -> oauth2
                     .successHandler(oAuth2LoginSuccessHandler)
-                        .failureUrl(frontEndUrl + "/login?error=oauth2")
+                        .failureUrl(frontendUrls.page("/login?error=oauth2"))
             );
         http.authenticationProvider(authenticationProvider());
         http.addFilterBefore(authTokenFilter, UsernamePasswordAuthenticationFilter.class);

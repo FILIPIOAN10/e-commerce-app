@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 public class RefreshTokenService {
 
     private final StringRedisTemplate redisTemplate;
+    private final TokenBlacklistService tokenBlacklistService;
 
     @Value("${spring.ecom.app.refreshTokenCookieName}")
     private String refreshTokenCookieName;
@@ -155,11 +156,13 @@ public class RefreshTokenService {
     }
 
     /**
-     * Revokes every session for a user, the caller's own included. Used by GDPR
-     * erasure — {@link #revokeAllOtherSessions} deliberately keeps one alive, and
-     * an erased account must keep none.
+     * Revokes every session for a user, the caller's own included, and the access
+     * tokens already handed out. For when whoever is signed in may not be the
+     * owner — a new password, a claimed account, GDPR erasure —
+     * {@link #revokeAllOtherSessions} deliberately keeps one alive.
      */
     public void revokeAllSessions(String username) {
+        tokenBlacklistService.revokeAllIssuedUntilNow(username);
         String userSessionsKey = USER_SESSIONS_PREFIX + username;
         Set<String> tokens = redisTemplate.opsForSet().members(userSessionsKey);
         if (tokens == null || tokens.isEmpty()) {

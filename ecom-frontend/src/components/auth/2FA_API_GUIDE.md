@@ -204,7 +204,12 @@ HTTP 401 UNAUTHORIZED
 POST /disable-2fa
 Authorization: Bearer <jwtToken>
 Content-Type: application/json
+
+{ "code": 123456 }
 ```
+
+`code` este codul curent din aplicația de autentificare. Un cod greșit răspunde 400
+și se numără; după 5 coduri greșite răspunsul este 429 timp de 15 minute.
 
 ### Response - SUCCESS
 ```json

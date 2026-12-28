@@ -1,5 +1,6 @@
 package com.ecommerce.project.service.impl;
 
+import com.ecommerce.project.exception.APIException;
 import com.ecommerce.project.exception.AccountLockedException;
 import com.ecommerce.project.exception.InvalidCredentialsException;
 import com.ecommerce.project.exception.UserNotFoundException;
@@ -8,6 +9,7 @@ import com.ecommerce.project.payload.AuthenticationResult;
 import com.ecommerce.project.repository.UserRepository;
 import com.ecommerce.project.security.jwt.JwtUtils;
 import com.ecommerce.project.security.redis.RefreshTokenService;
+import com.ecommerce.project.security.redis.TokenBlacklistService;
 import com.ecommerce.project.security.redis.TwoFactorAttemptService;
 import com.ecommerce.project.security.services.UserDetailsImpl;
 import com.ecommerce.project.service.TotpService;
@@ -27,21 +29,29 @@ public class TwoFactorServiceImpl implements TwoFactorService {
     private final JwtUtils jwtUtils;
     private final RefreshTokenService refreshTokenService;
     private final TwoFactorAttemptService twoFactorAttemptService;
+    private final TokenBlacklistService tokenBlacklistService;
 
     public TwoFactorServiceImpl(UserRepository userRepository, TotpService totpService, JwtUtils jwtUtils,
                                 RefreshTokenService refreshTokenService,
-                                TwoFactorAttemptService twoFactorAttemptService) {
+                                TwoFactorAttemptService twoFactorAttemptService,
+                                TokenBlacklistService tokenBlacklistService) {
         this.userRepository = userRepository;
         this.totpService = totpService;
         this.jwtUtils = jwtUtils;
         this.refreshTokenService = refreshTokenService;
         this.twoFactorAttemptService = twoFactorAttemptService;
+        this.tokenBlacklistService = tokenBlacklistService;
     }
 
     @Override
     public GoogleAuthenticatorKey generate2FASecret(Long userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User not found"));
+        // Overwriting a secret that is in use would let an open session swap the
+        // owner's authenticator for another one without ever answering it.
+        if (user.isTwoFactorEnabled()) {
+            throw new APIException("Two-factor authentication is already on. Turn it off first to set it up again.");
+        }
         GoogleAuthenticatorKey key = totpService.generateSecret();
         user.setTwoFactorSecret(key.getKey());
         userRepository.save(user);
@@ -52,7 +62,11 @@ public class TwoFactorServiceImpl implements TwoFactorService {
     public boolean validate2FACode(Long userId, int code) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User not found"));
-        return totpService.verifyCode(user.getTwoFactorSecret(), code);
+        // Confirms a set-up in progress and nothing else. Answering for an active
+        // secret would be a way to test guesses that no attempt counter sees.
+        return !user.isTwoFactorEnabled()
+                && user.getTwoFactorSecret() != null
+                && totpService.verifyCode(user.getTwoFactorSecret(), code);
     }
 
     @Override
@@ -63,10 +77,29 @@ public class TwoFactorServiceImpl implements TwoFactorService {
         userRepository.save(user);
     }
 
+    /**
+     * Turning the second factor off takes the second factor. A session alone is
+     * what it exists to distrust: without this, a borrowed browser could remove
+     * the protection for good. Wrong codes spend the same budget as at sign-in,
+     * so the six digits cannot be walked here instead.
+     */
     @Override
-    public void disable2FA(Long userId) {
+    public void disable2FA(Long userId, int code) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User not found"));
+        if (user.isTwoFactorEnabled()) {
+            String username = user.getUserName();
+            if (twoFactorAttemptService.isLocked(username)) {
+                throw new AccountLockedException(lockedMessage(username));
+            }
+            if (!totpService.verifyCode(user.getTwoFactorSecret(), code)) {
+                twoFactorAttemptService.recordFailedAttempt(username);
+                // Not InvalidCredentialsException: its 401 makes the client refresh
+                // the session and send the same wrong code a second time.
+                throw new APIException(rejectedCodeMessage(username));
+            }
+            twoFactorAttemptService.resetAttempts(username);
+        }
         user.setTwoFactorEnabled(false);
         user.setTwoFactorSecret(null);
         userRepository.save(user);
@@ -81,7 +114,8 @@ public class TwoFactorServiceImpl implements TwoFactorService {
     public AuthenticationResult complete2FALogin(String jwtToken, int code) {
         // A rejected token and a rejected code answer identically on purpose:
         // telling them apart tells an attacker whether a challenge is still live.
-        if (!jwtUtils.validateTwoFactorToken(jwtToken)) {
+        // Nor does a challenge outlive the password it was opened with.
+        if (!jwtUtils.validateTwoFactorToken(jwtToken) || tokenBlacklistService.isBlacklisted(jwtToken)) {
             throw new InvalidCredentialsException("Invalid 2FA code");
         }
         String username = jwtUtils.getUserNameFromJWTToken(jwtToken);
@@ -92,6 +126,9 @@ public class TwoFactorServiceImpl implements TwoFactorService {
 
         User user = userRepository.findByUserName(username)
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
+        if (!user.isTwoFactorEnabled()) {
+            throw new InvalidCredentialsException("Invalid 2FA code");
+        }
 
         if (!totpService.verifyCode(user.getTwoFactorSecret(), code)) {
             twoFactorAttemptService.recordFailedAttempt(username);

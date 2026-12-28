@@ -4,15 +4,22 @@ import com.ecommerce.project.exception.EmailAlreadyExistsException;
 import com.ecommerce.project.exception.InvalidCredentialsException;
 import com.ecommerce.project.model.User;
 import com.ecommerce.project.repository.UserRepository;
+import com.ecommerce.project.payload.AuthenticationResult;
+import com.ecommerce.project.security.jwt.JwtUtils;
+import com.ecommerce.project.security.redis.EmailVerificationService;
+import com.ecommerce.project.security.redis.RefreshTokenService;
 import com.ecommerce.project.security.request.ChangePasswordRequest;
 import com.ecommerce.project.security.request.UpdateProfileRequest;
 import com.ecommerce.project.security.response.UserInfoResponse;
 import com.ecommerce.project.exception.APIException;
+import com.ecommerce.project.security.services.UserDetailsImpl;
+import com.ecommerce.project.service.EmailService;
 import com.ecommerce.project.service.ProfileService;
 import com.ecommerce.project.service.media.ImageUploadValidator;
 import com.ecommerce.project.util.AuthUtil;
 import com.ecommerce.project.util.UserInfoMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -28,15 +35,29 @@ public class ProfileServiceImpl implements ProfileService {
     private final AuthUtil authUtil;
     private final ImageUploadValidator imageValidator;
 
+    private final RefreshTokenService refreshTokenService;
+    private final JwtUtils jwtUtils;
+    private final EmailVerificationService emailVerificationService;
+    private final EmailService emailService;
+
     @Value("${image.base.url}")
     private String imageBaseUrl;
 
+    @Value("${app.skip-verification-email:false}")
+    private boolean skipVerificationEmail;
+
     public ProfileServiceImpl(UserRepository userRepository, PasswordEncoder encoder,
-                              AuthUtil authUtil, ImageUploadValidator imageValidator) {
+                              AuthUtil authUtil, ImageUploadValidator imageValidator,
+                              RefreshTokenService refreshTokenService, JwtUtils jwtUtils,
+                              EmailVerificationService emailVerificationService, EmailService emailService) {
         this.userRepository = userRepository;
         this.encoder = encoder;
         this.authUtil = authUtil;
         this.imageValidator = imageValidator;
+        this.refreshTokenService = refreshTokenService;
+        this.jwtUtils = jwtUtils;
+        this.emailVerificationService = emailVerificationService;
+        this.emailService = emailService;
     }
 
     @Override
@@ -49,12 +70,9 @@ public class ProfileServiceImpl implements ProfileService {
     public UserInfoResponse updateProfile(UpdateProfileRequest request, Authentication authentication) {
         User user = authUtil.loggedInUser();
 
-        if (request.getEmail() != null && !request.getEmail().isEmpty()) {
-            if (!request.getEmail().equals(user.getEmail())
-                    && userRepository.existsByEmail(request.getEmail())) {
-                throw new EmailAlreadyExistsException("Email is already in use by another account");
-            }
-            user.setEmail(request.getEmail());
+        if (request.getEmail() != null && !request.getEmail().isEmpty()
+                && !request.getEmail().equals(user.getEmail())) {
+            changeEmail(user, request.getEmail());
         }
 
         if (request.getPhone() != null) {
@@ -66,8 +84,28 @@ public class ProfileServiceImpl implements ProfileService {
         return UserInfoMapper.toUserInfoResponse(user);
     }
 
+    /**
+     * "Verified" is a statement about the address, so a new address starts over.
+     * Carrying the flag across let anyone move their account onto someone else's
+     * email and wait there for the owner to arrive through a social login.
+     *
+     * <p>The current session goes on; the next password sign-in needs the link. A
+     * mail that cannot be sent fails the whole change, so nobody is left with an
+     * address they had no way to confirm.
+     */
+    private void changeEmail(User user, String newEmail) {
+        if (userRepository.existsByEmail(newEmail)) {
+            throw new EmailAlreadyExistsException("Email is already in use by another account");
+        }
+        user.setEmail(newEmail);
+        if (!skipVerificationEmail) {
+            user.setVerified(false);
+            emailService.sendVerificationEmail(newEmail, emailVerificationService.generateVerificationToken(newEmail));
+        }
+    }
+
     @Override
-    public void changePassword(ChangePasswordRequest request, Authentication authentication) {
+    public AuthenticationResult changePassword(ChangePasswordRequest request, Authentication authentication) {
         User user = authUtil.loggedInUser();
 
         if (!encoder.matches(request.getCurrentPassword(), user.getPassword())) {
@@ -76,6 +114,15 @@ public class ProfileServiceImpl implements ProfileService {
 
         user.setPassword(encoder.encode(request.getNewPassword()));
         userRepository.save(user);
+
+        // The refresh cookie is scoped to /api/auth and does not reach this
+        // endpoint, so "all but this one" cannot be told apart here: every session
+        // ends, and this device is given a new one.
+        refreshTokenService.revokeAllSessions(user.getUserName());
+        ResponseCookie accessCookie = jwtUtils.generateJwtCookie(UserDetailsImpl.build(user));
+        ResponseCookie refreshCookie = refreshTokenService.generateRefreshCookie(
+                refreshTokenService.createRefreshToken(user.getUserName()));
+        return new AuthenticationResult(UserInfoMapper.toUserInfoResponse(user), accessCookie, refreshCookie, false, null);
     }
 
     @Override
