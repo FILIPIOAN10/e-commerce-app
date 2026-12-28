@@ -181,14 +181,8 @@ function doPlaceOrder(token, addressId) {
   };
 
   const res = http.post(
-    `${BASE_URL}/order/users/payments/COD`,
-    JSON.stringify({
-      addressId:         addressId,
-      pgName:            'COD',
-      pgPaymentId:       'test_' + Date.now(),
-      pgStatus:          'SUCCESS',
-      pgResponseMessage: 'Cash on Delivery',
-    }),
+    `${BASE_URL}/order/users/payments/CASH`,
+    JSON.stringify({ addressId: addressId }),
     { headers }
   );
 

@@ -154,7 +154,7 @@ class OrderServiceImplTest {
                 orderRepository, orderItemRepository, productRepository,
                 inventoryReservationService, stockLedgerService, couponRepository, authUtil,
                 pricingPipeline, eventPublisher, orderDtoAssembler, orderPaymentHandler, checkoutGuards,
-                currencyService);
+                currencyService, mock(RefundService.class));
     }
 
 
@@ -270,16 +270,18 @@ class OrderServiceImplTest {
         }
 
         @Test
-        @DisplayName("should save payment with correct method and status")
+        @DisplayName("records the payment from what the gateway confirmed, not from the client's claims")
         void placeOrder_savesPayment() {
             stubHappyPath();
+            when(paymentIntent.getAmount()).thenReturn(10000L);
 
             orderService.placeOrder(
-                    EMAIL, ADDRESS_ID, "PAYPAL", "PayPal",
-                    "pi_456", "succeeded", "Payment OK", null);
+                    EMAIL, ADDRESS_ID, "online", null,
+                    "pi_456", "whatever", "Payment OK", null);
 
             verify(paymentRepository).save(argThat(p ->
-                    "PAYPAL".equals(p.getPaymentMethod()) &&
+                    "online".equals(p.getPaymentMethod()) &&
+                    "STRIPE".equals(p.getPgName()) &&
                     "pi_456".equals(p.getPgPaymentId()) &&
                     "succeeded".equals(p.getPgStatus())));
         }

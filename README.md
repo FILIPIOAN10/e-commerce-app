@@ -84,7 +84,7 @@ The stack is containerized with **Docker Compose** and uses **PostgreSQL + pgvec
 
 | Feature | Description |
 |---|---|
-| Stripe Payments | PaymentIntent flow with order creation and inventory consumption |
+| Stripe Payments | PaymentIntent flow with order creation and inventory consumption; an order counts as paid only when Stripe confirms it |
 | Pluggable Payment Gateways | `PaymentGateway` + registry so a provider is a new bean, not an if/else branch |
 | Stripe Webhooks | Single signature-verified endpoint deduped on event id, dispatching to typed handlers |
 | Idempotency Keys | `Idempotency-Key` header makes state-changing requests replay-safe under a unique DB claim |
@@ -92,7 +92,7 @@ The stack is containerized with **Docker Compose** and uses **PostgreSQL + pgvec
 | Invoice Generation | OpenPDF invoices backed by a gapless invoice-number sequence |
 | Order Export | Admin CSV and PDF exports of the order book |
 | Returns (RMA) | Customer return requests with admin approve/reject/refund and courier tracking |
-| Automated Refunds | Stripe refunds driven through the outbox with a refund status machine |
+| Automated Refunds | Stripe refunds for returns and cancelled orders, driven through the outbox with a refund status machine |
 | Disputes & Chargebacks | `charge.dispute.*` webhooks create dispute records; admins upload evidence into a non-web-served directory with deadline alerts |
 | Subscriptions | Public plans, Stripe checkout, my-subscriptions, cancel, and admin plan CRUD |
 | Subscription Lifecycle | Handlers for checkout completed, invoice paid/failed, subscription updated/deleted, with renewal sweep |
@@ -134,7 +134,7 @@ The stack is containerized with **Docker Compose** and uses **PostgreSQL + pgvec
 | Feature | Description |
 |---|---|
 | Transactional Outbox | Events written in the business transaction, drained with `FOR UPDATE SKIP LOCKED`, exponential backoff, and dead-lettering |
-| Outbox Handlers | Nine handlers: order confirmation, order status, cart abandonment, GDPR export, refund, dispute opened/closed, subscription ended, subscription payment failed |
+| Outbox Handlers | Eleven handlers: order confirmation, order status, cart abandonment, GDPR export, refund, payment without order, dispute opened/closed, subscription ended, subscription payment failed, support chat erasure |
 | Domain Events | Order-lifecycle listeners for email, invoice, notification, and activity log on a bounded executor |
 | Transactional Email | Seven HTML templates covering verification, reset, orders, cart recovery, and GDPR |
 | Real-time Notifications | STOMP/WebSocket authenticated at the handshake from the auth cookie, with per-user push |
@@ -332,7 +332,7 @@ Pay for an order with a test card while `stripe listen` is forwarding, and watch
 
 Expected Result: The curl gets 400 "Invalid Stripe webhook signature" (our check), never 403 (the CsrfFilter). `stripe listen` shows 200s for `payment_intent.succeeded`. The PaymentIntent in the Stripe dashboard is in USD whatever currency the storefront displays.
 
-Why it matters: two independent holes on the payment path. First, the webhook's CSRF exemption was dropped by a merge, so Stripe's cookie-less POST got a 403 before reaching the controller and every payment, refund, subscription and dispute event was refused; the service tests were Mockito-only and never went through the filter chain, so nothing caught it. `StripeWebhookCsrfTest` now posts exactly what Stripe sends, through the real chain, and also checks that the exemption is the one exact path and no wider. Second, the PaymentIntent took its currency from the request body while its amount is computed server-side in USD cents, and verification compared status and amount only — so 8900 JPY (about $60) passed as $89.00. The currency is now pinned to `StripeService.SETTLEMENT_CURRENCY` when the intent is created and checked again in `StripePaymentGateway.verify`, because the intent id at checkout comes from the client and could name an intent created some other way; the request DTO no longer has a currency field at all. The display currency (V32) is unaffected: it is still frozen onto the order for invoices, it is just never what Stripe charges in. Known follow-up: now that webhooks arrive, the duplicate-event and illegal-transition `catch` blocks inside `StripeWebhookServiceImpl`'s single transaction mark it rollback-only, which turns those cases into a 500 and a Stripe retry loop.
+Why it matters: two independent holes on the payment path. First, the webhook's CSRF exemption was dropped by a merge, so Stripe's cookie-less POST got a 403 before reaching the controller and every payment, refund, subscription and dispute event was refused; the service tests were Mockito-only and never went through the filter chain, so nothing caught it. `StripeWebhookCsrfTest` now posts exactly what Stripe sends, through the real chain, and also checks that the exemption is the one exact path and no wider. Second, the PaymentIntent took its currency from the request body while its amount is computed server-side in USD cents, and verification compared status and amount only — so 8900 JPY (about $60) passed as $89.00. The currency is now pinned to `StripeService.SETTLEMENT_CURRENCY` when the intent is created and checked again in `StripePaymentGateway.verify`, because the intent id at checkout comes from the client and could name an intent created some other way; the request DTO no longer has a currency field at all. The display currency (V32) is unaffected: it is still frozen onto the order for invoices, it is just never what Stripe charges in. What the events do once they arrive is section 13.
 
 11. Two-Factor Login (Throttling the Second Factor)
 What to test: That a wrong TOTP code is counted, that the account's 2FA step locks after five of them, and that the lock is not escapable by asking for a new challenge token.
@@ -369,6 +369,23 @@ Try inserting two rows with the same `stripe_subscription_id`.
 Expected Result: Four indexes: the primary key, `idx_user_subscriptions_plan`, the two partial uniques on the Stripe ids, and the composite on `(email, created_at DESC)`. The duplicate insert is rejected by `uk_user_subscriptions_stripe_id`.
 
 Why it matters: V8 created this table with no index of its own and V28 added only the `plan_id` foreign key, so all three of its real access paths were sequential scans — `findByStripeSubscriptionId` on every recurring webhook, `findByStripeCheckoutSessionId` on every new subscription, and `findByEmailOrderByCreatedAtDesc` on the account page and in the GDPR export. `ForeignKeyIndexTest` could not catch it because none of the three is a foreign key. The table only grows, since cancelled subscriptions are kept as history, so the scan gets slower for the life of the install on the one path with a deadline attached: Stripe gives a webhook 20 seconds, then redelivers it into the same handler. Both Stripe ids are UNIQUE rather than plain, because the repository returns `Optional` for each — a second row would not be a duplicate to live with, it would throw `IncorrectResultSizeDataAccessException` inside a webhook handler — and because `refunds` and `disputes`, the later Stripe-backed tables, already carry exactly that constraint. They are partial (`WHERE ... IS NOT NULL`) so the abandoned checkouts that never reached Stripe neither collide with each other nor sit in the index — which on a real install is most of the rows. If either index fails to build, the database holds rows that disagree about which subscription is which, and Postgres names the duplicated value in the error; V38 does not clamp them automatically, because choosing which subscription row survives is a billing decision.
+
+13. Payment Integrity (Paid Means Paid)
+What to test: That an order is only recorded as paid when Stripe confirms it, that cancelling a paid order sends the money back, and that every Stripe event is applied once.
+
+Prerequisites: Backend running with migrations through V39, `stripe listen --forward-to localhost:8080/api/public/webhooks/stripe`, a signed-in user.
+
+Steps:
+
+POST a guest order with `"paymentMethod": "Stripe", "pgStatus": "succeeded"` and no `pgPaymentId`.
+
+Pay for an order with a test card, then cancel it with `PUT /api/orders/{id}/cancel` while it is still Placed.
+
+Refund part of another order's payment from the Stripe dashboard, then resend the same event with `stripe events resend`.
+
+Expected Result: The forged order gets 400. The cancelled order has one row in `refunds` for the full amount, the outbox sends it to Stripe, and the order ends as Refunded. The partial refund leaves its order where it was, with the payment at `partially_refunded`; the resent event answers 200 and changes nothing.
+
+Why it matters: verification used to be skipped whenever there was nothing to verify — no payment id, or a gateway nobody recognised — and the payment row then copied `pgStatus` from the request, so a guest could type "succeeded" and get the goods. Now there are two ways through and no third: a gateway confirms the payment, or the method is on a short list the shop collects itself, and is recorded as `pending`. What a client says about its own payment is ignored. Cancelling only changed the status, so the shop kept the money; and it was allowed for shipped orders, putting goods back on the shelf that were in a van. The refund is now queued in the cancelling transaction itself, for whatever Stripe still holds (V39 keeps the running total, since a dashboard refund leaves no other trace here), and a customer can cancel until the parcel leaves. The webhook had the classic rollback-only trap: catching an exception from a joined `@Transactional` call does not save the outer transaction, so a duplicate event or a move the state machine refuses was caught, logged as harmless, and then failed at commit with a 500 that Stripe retried for days, losing the payment status along the way. Duplicates are now claimed with `ON CONFLICT DO NOTHING` and the state machine is asked before the order is moved. Two events used to vanish instead: one sent under a different Stripe API version (every SDK upgrade) was answered 200 and dropped, and a payment whose browser tab closed before the order was placed left only a log line; the first is now read, or fails loudly, and the second alerts the admins after thirty minutes. It alerts rather than refunds because the customer may well prefer the order. Because cancelling now moves money, the seller endpoint checks ownership too, which it never did: a seller's role was enough to move any order in the shop. A seller can move an order made up only of their own products; one shared with other sellers is left to an admin, since an order has a single status and a single payment. Trade-off: a full dashboard refund on an order already shipped is recorded on the payment only, since no order status is true of a parcel that is paid back and still travelling. `PaymentIntegrityFlowTest` runs all of this against Postgres through the real security chain; the older Mockito tests were green throughout, because a mocked repository has no transaction to poison.
 
 ## Getting Started
  
@@ -445,6 +462,7 @@ There are **35 versioned migrations** covering **38 tables**:
 | `V33__disputes.sql` | `disputes` + `dispute_evidence_files` for chargebacks |
 | `V34__remove_demo_catalog_seed.sql` | Drops the V12 demo catalogue everywhere except the Selenium suite |
 | `V35__outbox_in_progress_lease.sql` | Outbox claim becomes a lease (IN_PROGRESS + expiry) so handlers run outside the claim transaction |
+| `V39__payment_refunded_amount.sql` | How much of each payment Stripe has already sent back |
 
 The Selenium suite drives fixed URLs (`/products/1`) and needs a known catalogue,
 so its workflow re-adds the seed by appending `classpath:db/seed` (the repeatable

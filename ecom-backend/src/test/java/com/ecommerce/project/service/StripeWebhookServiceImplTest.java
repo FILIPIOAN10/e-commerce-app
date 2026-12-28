@@ -3,18 +3,20 @@ package com.ecommerce.project.service;
 import com.ecommerce.project.exception.APIException;
 import com.ecommerce.project.model.Order;
 import com.ecommerce.project.model.Payment;
-import com.ecommerce.project.model.ProcessedWebhookEvent;
 import com.ecommerce.project.repository.PaymentRepository;
 import com.ecommerce.project.repository.ProcessedWebhookEventRepository;
 import com.ecommerce.project.service.impl.StripeWebhookServiceImpl;
 import com.ecommerce.project.service.order.OrderStatus;
+import com.ecommerce.project.service.outbox.OutboxEventPublisher;
 import com.ecommerce.project.service.subscription.SubscriptionEventDispatcher;
+import com.stripe.exception.EventDataObjectDeserializationException;
 import com.stripe.model.Charge;
 import com.stripe.model.Event;
 import com.stripe.model.EventDataObjectDeserializer;
 import com.stripe.model.PaymentIntent;
 import com.stripe.model.StripeError;
 import com.stripe.net.Webhook;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -23,7 +25,6 @@ import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Optional;
@@ -42,9 +43,15 @@ class StripeWebhookServiceImplTest {
     @Mock private RefundService refundService;
     @Mock private com.ecommerce.project.service.DisputeService disputeService;
     @Mock private SubscriptionEventDispatcher subscriptionEventDispatcher;
+    @Mock private OutboxEventPublisher outboxEventPublisher;
 
     @InjectMocks
     private StripeWebhookServiceImpl webhookService;
+
+    @BeforeEach
+    void everyEventIsNew() {
+        when(processedWebhookEventRepository.claim(any(), any(), any(), any())).thenReturn(1);
+    }
 
     private Event buildPaymentIntentEvent(String eventId, String type, PaymentIntent paymentIntent) {
         EventDataObjectDeserializer deserializer = mock(EventDataObjectDeserializer.class);
@@ -69,7 +76,6 @@ class StripeWebhookServiceImplTest {
         payment.setPgPaymentId("pi_123");
         payment.setPgStatus("pending");
 
-        when(processedWebhookEventRepository.saveAndFlush(any(ProcessedWebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
         when(paymentRepository.findByPgPaymentId("pi_123")).thenReturn(Optional.of(payment));
 
         Event event = buildPaymentIntentEvent("evt_123", "payment_intent.succeeded", paymentIntent);
@@ -81,8 +87,8 @@ class StripeWebhookServiceImplTest {
 
         assertEquals("succeeded", payment.getPgStatus());
         verify(paymentRepository).save(payment);
-        verify(processedWebhookEventRepository).saveAndFlush(argThat(p ->
-                "evt_123".equals(p.getEventId()) && "payment_intent.succeeded".equals(p.getEventType())));
+        verify(processedWebhookEventRepository).claim(
+                eq("evt_123"), eq("payment_intent.succeeded"), eq("payload"), any());
     }
 
     @Test
@@ -92,8 +98,7 @@ class StripeWebhookServiceImplTest {
         PaymentIntent paymentIntent = mock(PaymentIntent.class);
         when(paymentIntent.getId()).thenReturn("pi_123");
 
-        when(processedWebhookEventRepository.saveAndFlush(any(ProcessedWebhookEvent.class)))
-                .thenThrow(new DataIntegrityViolationException("duplicate key"));
+        when(processedWebhookEventRepository.claim(eq("evt_dup"), any(), any(), any())).thenReturn(0);
 
         Event event = buildPaymentIntentEvent("evt_dup", "payment_intent.succeeded", paymentIntent);
 
@@ -121,7 +126,6 @@ class StripeWebhookServiceImplTest {
         payment.setPaymentId(2L);
         payment.setPgPaymentId("pi_456");
 
-        when(processedWebhookEventRepository.saveAndFlush(any(ProcessedWebhookEvent.class))).thenAnswer(inv -> inv.getArgument(0));
         when(paymentRepository.findByPgPaymentId("pi_456")).thenReturn(Optional.of(payment));
 
         Event event = buildPaymentIntentEvent("evt_failed", "payment_intent.payment_failed", paymentIntent);
@@ -158,17 +162,17 @@ class StripeWebhookServiceImplTest {
 
         Charge charge = mock(Charge.class);
         when(charge.getPaymentIntent()).thenReturn("pi_refund");
+        when(charge.getRefunded()).thenReturn(true);
 
         Order order = new Order();
         order.setId(77L);
-        order.setOrderStatus(OrderStatus.DELIVERED);
+        order.setOrderStatus(OrderStatus.RETURNED);
 
         Payment payment = new Payment();
         payment.setPaymentId(3L);
         payment.setPgPaymentId("pi_refund");
         payment.setOrder(order);
 
-        when(processedWebhookEventRepository.existsByEventId("evt_refund")).thenReturn(false);
         when(paymentRepository.findByPgPaymentId("pi_refund")).thenReturn(Optional.of(payment));
 
         Event event = buildChargeEvent("evt_refund", "charge.refunded", charge);
@@ -188,12 +192,12 @@ class StripeWebhookServiceImplTest {
 
         Charge charge = mock(Charge.class);
         when(charge.getPaymentIntent()).thenReturn("pi_orphan");
+        when(charge.getRefunded()).thenReturn(true);
 
         Payment payment = new Payment();
         payment.setPaymentId(4L);
         payment.setPgPaymentId("pi_orphan");
 
-        when(processedWebhookEventRepository.existsByEventId("evt_orphan")).thenReturn(false);
         when(paymentRepository.findByPgPaymentId("pi_orphan")).thenReturn(Optional.of(payment));
 
         Event event = buildChargeEvent("evt_orphan", "charge.refunded", charge);
@@ -220,9 +224,6 @@ class StripeWebhookServiceImplTest {
         when(event.getType()).thenReturn("charge.dispute.created");
         when(event.getDataObjectDeserializer()).thenReturn(deserializer);
 
-        when(processedWebhookEventRepository.saveAndFlush(any(ProcessedWebhookEvent.class)))
-                .thenAnswer(inv -> inv.getArgument(0));
-
         try (MockedStatic<Webhook> mocked = mockStatic(Webhook.class)) {
             mocked.when(() -> Webhook.constructEvent(anyString(), anyString(), eq("whsec_test"))).thenReturn(event);
             webhookService.handleWebhook("payload", "sig");
@@ -248,7 +249,6 @@ class StripeWebhookServiceImplTest {
         payment.setPgPaymentId("pi_fail_order");
         payment.setOrder(order);
 
-        when(processedWebhookEventRepository.existsByEventId("evt_fail_order")).thenReturn(false);
         when(paymentRepository.findByPgPaymentId("pi_fail_order")).thenReturn(Optional.of(payment));
 
         Event event = buildPaymentIntentEvent("evt_fail_order", "payment_intent.payment_failed", paymentIntent);
@@ -265,9 +265,6 @@ class StripeWebhookServiceImplTest {
     void unhandledEventType_isRoutedToSubscriptionDispatcher() {
         ReflectionTestUtils.setField(webhookService, "webhookSecret", "whsec_test");
 
-        when(processedWebhookEventRepository.saveAndFlush(any(ProcessedWebhookEvent.class)))
-                .thenAnswer(inv -> inv.getArgument(0));
-
         Event event = buildChargeEvent("evt_sub", "customer.subscription.updated", mock(Charge.class));
 
         try (MockedStatic<Webhook> mocked = mockStatic(Webhook.class)) {
@@ -277,5 +274,18 @@ class StripeWebhookServiceImplTest {
 
         verify(subscriptionEventDispatcher).dispatch(event);
         verify(paymentRepository, never()).findByPgPaymentId(anyString());
+    }
+
+    @Test
+    void unreadableEvent_isAnErrorSoStripeKeepsIt() throws Exception {
+        ReflectionTestUtils.setField(webhookService, "webhookSecret", "whsec_test");
+        Event event = buildChargeEvent("evt_garbled", "charge.refunded", null);
+        when(event.getDataObjectDeserializer().deserializeUnsafe())
+                .thenThrow(new EventDataObjectDeserializationException("cannot parse", "{}"));
+
+        try (MockedStatic<Webhook> mocked = mockStatic(Webhook.class)) {
+            mocked.when(() -> Webhook.constructEvent(anyString(), anyString(), eq("whsec_test"))).thenReturn(event);
+            assertThrows(IllegalStateException.class, () -> webhookService.handleWebhook("payload", "sig"));
+        }
     }
 }

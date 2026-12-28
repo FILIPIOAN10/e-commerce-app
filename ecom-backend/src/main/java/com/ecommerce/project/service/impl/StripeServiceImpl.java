@@ -23,6 +23,7 @@ import com.stripe.net.RequestOptions;
 import com.stripe.param.CustomerCreateParams;
 import com.stripe.param.CustomerSearchParams;
 import com.stripe.param.PaymentIntentCreateParams;
+import com.stripe.param.PaymentIntentRetrieveParams;
 import com.stripe.param.RefundCreateParams;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -154,6 +155,7 @@ public class StripeServiceImpl implements StripeService {
                         .setCurrency(SETTLEMENT_CURRENCY)
                         .setCustomer(customer.getId())
                         .setDescription(stripePaymentDto.getDescription())
+                        .putMetadata(METADATA_SOURCE, SOURCE_ORDER_CHECKOUT)
                         .setAutomaticPaymentMethods(
                                 PaymentIntentCreateParams.AutomaticPaymentMethods.builder()
                                         .setEnabled(true)
@@ -167,7 +169,8 @@ public class StripeServiceImpl implements StripeService {
     @Override
     public PaymentIntent retrievePaymentIntent(String paymentIntentId) {
         try {
-            return PaymentIntent.retrieve(paymentIntentId);
+            return PaymentIntent.retrieve(paymentIntentId,
+                    PaymentIntentRetrieveParams.builder().addExpand("latest_charge").build(), null);
         } catch (StripeException e) {
             // e.getMessage() is Stripe's own wording (request ids, parameter
             // names, account hints) — log it for us, not for the API client.

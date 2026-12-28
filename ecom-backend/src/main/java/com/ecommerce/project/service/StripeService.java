@@ -14,8 +14,18 @@ public interface StripeService {
      * never the client's to choose: 8900 means $89.00, not ¥8,900.
      */
     String SETTLEMENT_CURRENCY = "usd";
+
+    /**
+     * Marks a PaymentIntent as created by the shop's checkout. Subscriptions
+     * produce {@code payment_intent.succeeded} events on the same account, and
+     * those never have an order.
+     */
+    String METADATA_SOURCE = "source";
+    String SOURCE_ORDER_CHECKOUT = "order_checkout";
+
     PaymentIntent paymentIntent(StripePaymentDto stripePaymentDto) throws StripeException;
 
+    /** The intent with its latest charge expanded, so a refund on it is visible. */
     PaymentIntent retrievePaymentIntent(String paymentIntentId);
 
     /**

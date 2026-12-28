@@ -36,7 +36,6 @@ public class ProcessedWebhookEvent {
     @Column(name = "event_type", length = 100)
     private String eventType;
 
-    @Lob
     @Column(name = "payload", columnDefinition = "TEXT")
     private String payload;
 

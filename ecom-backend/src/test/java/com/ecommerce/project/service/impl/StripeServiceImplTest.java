@@ -22,6 +22,7 @@ import com.stripe.model.PaymentIntent;
 import com.stripe.param.CustomerSearchParams;
 import com.ecommerce.project.service.StripeService;
 import com.stripe.param.PaymentIntentCreateParams;
+import com.stripe.param.PaymentIntentRetrieveParams;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import com.ecommerce.project.service.pricing.Money;
 
@@ -166,7 +168,8 @@ class StripeServiceImplTest {
         String stripeDetail = "No such payment_intent: 'pi_secret_123' (request req_leak_456)";
 
         try (MockedStatic<PaymentIntent> paymentIntentStatic = mockStatic(PaymentIntent.class)) {
-            paymentIntentStatic.when(() -> PaymentIntent.retrieve("pi_1"))
+            paymentIntentStatic.when(() -> PaymentIntent.retrieve(
+                            eq("pi_1"), any(PaymentIntentRetrieveParams.class), any()))
                     .thenThrow(new ApiConnectionException(stripeDetail));
 
             APIException thrown = assertThrows(APIException.class,

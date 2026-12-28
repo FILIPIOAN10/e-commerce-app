@@ -7,6 +7,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+
 /**
  * Writes an outbox row for a side effect that is owed once the current
  * transaction commits.
@@ -25,7 +27,14 @@ public class OutboxEventPublisher {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public OutboxEvent publish(String eventType, Object payload) {
-        return outboxEventRepository.save(
-                OutboxEvent.of(eventType, payloadCodec.serialize(payload)));
+        return publishAfter(Duration.ZERO, eventType, payload);
+    }
+
+    /** Like {@link #publish}, but not dispatched before {@code delay} has passed. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OutboxEvent publishAfter(Duration delay, String eventType, Object payload) {
+        OutboxEvent event = OutboxEvent.of(eventType, payloadCodec.serialize(payload));
+        event.setNextAttemptAt(event.getNextAttemptAt().plus(delay));
+        return outboxEventRepository.save(event);
     }
 }
