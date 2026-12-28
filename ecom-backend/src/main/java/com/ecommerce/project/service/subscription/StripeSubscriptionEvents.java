@@ -5,6 +5,8 @@ import com.stripe.model.Invoice;
 import com.stripe.model.Subscription;
 import com.stripe.model.checkout.Session;
 
+import static com.ecommerce.project.service.payment.StripeEventObjects.objectOf;
+
 /**
  * Defensive extraction from Stripe webhook objects. The subscription id and the
  * period end moved around between stripe-java majors (period end is on the
@@ -15,13 +17,6 @@ import com.stripe.model.checkout.Session;
 public final class StripeSubscriptionEvents {
 
     private StripeSubscriptionEvents() {
-    }
-
-    public static <T> T objectOf(Event event, Class<T> type) {
-        return event.getDataObjectDeserializer().getObject()
-                .filter(type::isInstance)
-                .map(type::cast)
-                .orElse(null);
     }
 
     /** The Stripe subscription id an invoice belongs to, or {@code null} if it is not a subscription invoice. */

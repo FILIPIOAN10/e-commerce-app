@@ -21,8 +21,11 @@ public final class OutboxEventTypes {
     /** Build a GDPR Art. 15 data export and email its download link. */
     public static final String GDPR_EXPORT_REQUESTED = "GDPR_EXPORT_REQUESTED";
 
-    /** Issue the Stripe refund for a return an admin has marked refunded. */
+    /** Issue the Stripe refund for a return marked refunded or a paid order cancelled. */
     public static final String REFUND_REQUESTED = "REFUND_REQUESTED";
+
+    /** Stripe took a checkout payment; check later that an order exists for it. */
+    public static final String PAYMENT_WITHOUT_ORDER = "PAYMENT_WITHOUT_ORDER";
 
     /** A subscription renewal payment failed — tell the customer to fix their card. */
     public static final String SUBSCRIPTION_PAYMENT_FAILED = "SUBSCRIPTION_PAYMENT_FAILED";

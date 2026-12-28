@@ -17,6 +17,13 @@ public interface RefundService {
     void requestRefundForReturn(ReturnRequest returnRequest, Order order);
 
     /**
+     * Called from inside the transaction that cancels an order. Queues a refund
+     * for whatever Stripe still holds of the payment; does nothing when that is
+     * nothing (cash on delivery, a failed payment, one already refunded).
+     */
+    void requestRefundForCancellation(Order order);
+
+    /**
      * Called from the {@code charge.refunded} webhook. Reconciles the local
      * {@code refunds} record with what Stripe now reports for the charge, so the
      * outbox-initiated path and a dashboard-initiated refund converge on one row.

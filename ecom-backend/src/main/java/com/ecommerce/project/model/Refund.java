@@ -21,7 +21,7 @@ import java.time.Instant;
 
 /**
  * One refund against a paid order. Created {@code PENDING} inside the transaction
- * that marks a return refunded; driven to {@code SUCCEEDED} / {@code FAILED} by
+ * that marks a return refunded or cancels a paid order; driven to {@code SUCCEEDED} / {@code FAILED} by
  * {@code RefundHandler} (the outbox side effect that calls Stripe) and, as a
  * backstop, by the {@code charge.refunded} webhook.
  *
@@ -45,8 +45,9 @@ public class Refund {
     @ToString.Include
     private Long id;
 
-    /** The return this refund settles. {@code null} for a refund made directly in
-     *  the Stripe dashboard and only reconciled back here by the webhook. */
+    /** The return this refund settles. {@code null} for a cancelled order, and for a
+     *  refund made directly in the Stripe dashboard and only reconciled back here
+     *  by the webhook. */
     @Column(name = "return_id")
     private Long returnId;
 

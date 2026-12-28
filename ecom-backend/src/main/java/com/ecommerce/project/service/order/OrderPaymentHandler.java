@@ -5,11 +5,17 @@ import com.ecommerce.project.model.Order;
 import com.ecommerce.project.model.Payment;
 import com.ecommerce.project.repository.PaymentRepository;
 import com.ecommerce.project.service.payment.PaymentAttempt;
+import com.ecommerce.project.service.payment.PaymentGateway;
 import com.ecommerce.project.service.payment.PaymentGatewayRegistry;
 import com.ecommerce.project.service.payment.PaymentVerification;
+import com.ecommerce.project.service.payment.VerifiedPayment;
 import com.ecommerce.project.service.pricing.Money;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * The payment side of checkout: verify the reference, then persist the payment
@@ -24,14 +30,26 @@ public class OrderPaymentHandler {
     private final PaymentGatewayRegistry paymentGatewayRegistry;
 
     /**
-     * Fails fast if a payment reference is present but unusable: already spent on
-     * another order, or not confirmed by its gateway for the expected amount. A
-     * reference-less attempt (e.g. cash on delivery) is a no-op.
+     * Methods collected outside any gateway. A closed list on purpose: an
+     * unknown method used to mean "nothing to verify", so an order could claim
+     * any payment it liked and be accepted as paid.
      */
-    public void verify(String paymentMethod, String pgName, String pgPaymentId, Money expectedTotal) {
+    private static final Set<String> OFFLINE_METHODS = Set.of("cash", "cod", "cash on delivery");
+
+    /**
+     * Establishes what this order is really paid with, or refuses it. Either a
+     * gateway confirms the referenced payment for the expected amount, or the
+     * method is one the shop collects offline; there is no third way through.
+     */
+    public VerifiedPayment verify(String paymentMethod, String pgName, String pgPaymentId, Money expectedTotal) {
         PaymentAttempt attempt = new PaymentAttempt(paymentMethod, pgName, pgPaymentId, expectedTotal);
+        Optional<PaymentGateway> gateway = paymentGatewayRegistry.select(attempt);
+
         if (!attempt.hasReference()) {
-            return;
+            if (gateway.isPresent() || !isOffline(paymentMethod)) {
+                throw new APIException("This order has no completed payment. Please pay before placing it.");
+            }
+            return VerifiedPayment.offline(attempt);
         }
 
         // Gateway-agnostic: a payment reference may back exactly one order.
@@ -41,18 +59,24 @@ public class OrderPaymentHandler {
         });
 
         // Gateway-specific: confirm the payment succeeded for the expected amount.
-        paymentGatewayRegistry.select(attempt).ifPresent(gateway -> {
-            PaymentVerification result = gateway.verify(attempt);
-            if (!result.verified()) {
-                throw new APIException(result.reason());
-            }
-        });
+        PaymentGateway confirming = gateway.orElseThrow(() ->
+                new APIException("Unsupported payment method: " + paymentMethod));
+        PaymentVerification result = confirming.verify(attempt);
+        if (!result.verified()) {
+            throw new APIException(result.reason());
+        }
+        return VerifiedPayment.confirmed(attempt, confirming);
     }
 
-    /** Persists the payment record for an order. */
-    public Payment record(Order order, String paymentMethod, String pgPaymentId,
-                          String pgStatus, String pgResponseMessage, String pgName) {
-        Payment payment = new Payment(paymentMethod, pgPaymentId, pgStatus, pgResponseMessage, pgName);
+    private static boolean isOffline(String paymentMethod) {
+        return paymentMethod != null
+                && OFFLINE_METHODS.contains(paymentMethod.trim().toLowerCase(Locale.ROOT));
+    }
+
+    /** Persists the payment record for an order, from what {@link #verify} established. */
+    public Payment record(Order order, VerifiedPayment verified) {
+        Payment payment = new Payment(verified.method(), verified.reference(),
+                verified.status().value(), verified.message(), verified.gatewayName());
         payment.setOrder(order);
         return paymentRepository.save(payment);
     }

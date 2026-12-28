@@ -3,7 +3,6 @@ package com.ecommerce.project.controller;
 import com.ecommerce.project.config.AppConstants;
 import com.ecommerce.project.payload.*;
 import com.ecommerce.project.payload.PaginationParams;
-import com.ecommerce.project.service.order.OrderStatus;
 import jakarta.validation.Valid;
 
 import com.ecommerce.project.service.IdempotencyService;
@@ -142,10 +141,7 @@ public class OrderController extends BaseController {
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<OrderDTO> cancelOrder(@PathVariable Long orderId) {
         String email = authUtil.loggedInEmail();
-        // Verify the order belongs to the caller first; throws if it does not.
-        orderService.getOrderById(orderId, email);
-        OrderDTO order = orderService.updateOrder(orderId, OrderStatus.CANCELLED);
-        return ok(order);
+        return ok(orderService.cancelOrder(orderId, email));
     }
 
 }

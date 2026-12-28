@@ -2,6 +2,7 @@ package com.ecommerce.project.service.payment;
 
 import com.ecommerce.project.service.StripeService;
 import com.ecommerce.project.service.pricing.Money;
+import com.stripe.model.Charge;
 import com.stripe.model.PaymentIntent;
 import org.springframework.stereotype.Component;
 
@@ -53,6 +54,13 @@ public class StripePaymentGateway implements PaymentGateway {
         // client and could name one created some other way.
         if (!StripeService.SETTLEMENT_CURRENCY.equalsIgnoreCase(intent.getCurrency())) {
             return PaymentVerification.failed("Payment currency does not match the shop's settlement currency");
+        }
+
+        // Stripe keeps a refunded intent at "succeeded"; the refund only shows on
+        // the charge. Money already sent back cannot pay for an order.
+        Charge charge = intent.getLatestChargeObject();
+        if (charge != null && charge.getAmountRefunded() != null && charge.getAmountRefunded() > 0) {
+            return PaymentVerification.failed("Payment has been refunded");
         }
 
         return PaymentVerification.ok();

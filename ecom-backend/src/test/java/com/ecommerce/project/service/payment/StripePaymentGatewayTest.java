@@ -3,6 +3,7 @@ package com.ecommerce.project.service.payment;
 import com.ecommerce.project.service.pricing.Money;
 
 import com.ecommerce.project.service.StripeService;
+import com.stripe.model.Charge;
 import com.stripe.model.PaymentIntent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -134,5 +135,23 @@ class StripePaymentGatewayTest {
         PaymentVerification result = gateway.verify(attempt("STRIPE", "Stripe", 84.99));
 
         assertThat(result.verified()).isFalse();
+    }
+
+    @Test
+    @DisplayName("rejects an intent whose money was already refunded, though Stripe still says succeeded")
+    void rejectsRefundedIntent() {
+        Charge charge = mock(Charge.class);
+        when(charge.getAmountRefunded()).thenReturn(8499L);
+        PaymentIntent intent = mock(PaymentIntent.class);
+        when(intent.getStatus()).thenReturn("succeeded");
+        when(intent.getAmount()).thenReturn(8499L);
+        when(intent.getCurrency()).thenReturn("usd");
+        when(intent.getLatestChargeObject()).thenReturn(charge);
+        when(stripeService.retrievePaymentIntent(anyString())).thenReturn(intent);
+
+        PaymentVerification result = gateway.verify(attempt("STRIPE", "Stripe", 84.99));
+
+        assertThat(result.verified()).isFalse();
+        assertThat(result.reason()).isEqualTo("Payment has been refunded");
     }
 }

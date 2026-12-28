@@ -9,9 +9,9 @@ import java.util.Optional;
  * Picks the {@link PaymentGateway} that should verify a given {@link PaymentAttempt}.
  * <p>
  * Spring injects every {@code PaymentGateway} bean into the constructor, so adding
- * a provider needs no change here. When no provider claims the attempt (e.g.
- * cash-on-delivery with no gateway reference) the caller simply skips gateway
- * verification — the same behaviour the old {@code isStripePayment(...)} guard had.
+ * a provider needs no change here. An empty result means no provider can vouch
+ * for the attempt; whether that is acceptable (cash on delivery) or a refusal
+ * (a payment reference nobody recognises) is the caller's decision.
  */
 @Component
 public class PaymentGatewayRegistry {

@@ -11,6 +11,7 @@ import com.ecommerce.project.payload.OrderSummaryDTO;
 import com.ecommerce.project.repository.*;
 import com.ecommerce.project.service.InventoryReservationService;
 import com.ecommerce.project.service.OrderService;
+import com.ecommerce.project.service.RefundService;
 import com.ecommerce.project.service.order.CheckoutGuards;
 import com.ecommerce.project.service.order.OrderDtoAssembler;
 import com.ecommerce.project.service.order.OrderPaymentHandler;
@@ -19,6 +20,7 @@ import com.ecommerce.project.service.order.event.OrderPlacedEvent;
 import com.ecommerce.project.service.order.event.OrderStatusUpdatedEvent;
 import com.ecommerce.project.service.currency.ConvertedAmount;
 import com.ecommerce.project.service.currency.CurrencyService;
+import com.ecommerce.project.service.payment.VerifiedPayment;
 import com.ecommerce.project.service.stock.StockLedgerService;
 import com.ecommerce.project.service.pricing.PriceBreakdown;
 import com.ecommerce.project.service.pricing.PricingContext;
@@ -64,6 +66,7 @@ public class OrderServiceImpl implements OrderService {
     private final OrderPaymentHandler orderPaymentHandler;
     private final CheckoutGuards checkoutGuards;
     private final CurrencyService currencyService;
+    private final RefundService refundService;
 
 
     /** Checkout in the store base currency (USD) — currency-agnostic callers and the guest path. */
@@ -95,7 +98,8 @@ public class OrderServiceImpl implements OrderService {
         PriceBreakdown pricing = pricingPipeline.price(
                 PricingContext.of(cart.getTotalPrice(), address, couponCodes));
 
-        orderPaymentHandler.verify(paymentMethod, pgName, pgPaymentId, pricing.total());
+        VerifiedPayment verifiedPayment =
+                orderPaymentHandler.verify(paymentMethod, pgName, pgPaymentId, pricing.total());
 
         // Coupon usage is only consumed once the order is actually being placed.
         consumeCoupons(pricing.appliedCouponIds(), pricing.appliedCouponCodes());
@@ -113,7 +117,7 @@ public class OrderServiceImpl implements OrderService {
         order.setCurrencyCode(checkoutCurrency.currency());
         order.setExchangeRate(checkoutCurrency.rate());
 
-        order.setPayment(orderPaymentHandler.record(order, paymentMethod, pgPaymentId, pgStatus, pgResponseMessage, pgName));
+        order.setPayment(orderPaymentHandler.record(order, verifiedPayment));
         Order savedOrder = orderRepository.save(order);
 
         List<OrderItem> orderItems = new ArrayList<>();
@@ -175,6 +179,15 @@ public class OrderServiceImpl implements OrderService {
         }
         order.setOrderStatus(status);
         orderRepository.save(order);
+
+        // Whoever cancels (customer, admin, seller), the money goes back. Same
+        // transaction, so a cancelled order cannot exist without its refund; and
+        // two cancels at once cannot both queue one, because the second loses on
+        // the order's @Version.
+        if (OrderStatus.CANCELLED.equals(status)) {
+            refundService.requestRefundForCancellation(order);
+        }
+
         OrderDTO orderDTO = orderDtoAssembler.forStatusUpdate(order);
         eventPublisher.publishEvent(new OrderStatusUpdatedEvent(orderId, order.getEmail(), status, orderDTO));
         return orderDTO;
@@ -223,6 +236,44 @@ public class OrderServiceImpl implements OrderService {
                 AppConstants.SORT_ORDERS_BY, SortWhitelist.ORDER);
 
         return orderDtoAssembler.buildOrderResponse(orderRepository.findIdsByEmail(email, pageDetails));
+    }
+
+    @Override
+    @Transactional
+    public OrderDTO updateSellerOrder(Long orderId, String status) {
+        Order order = orderRepository.findByIdWithDetails(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order", "orderId", orderId));
+
+        User current = authUtil.loggedInUser();
+        boolean isAdmin = current.getRoles().stream()
+                .anyMatch(r -> r.getRoleName() == AppRole.ROLE_ADMIN);
+        if (!isAdmin) {
+            long ownItems = order.getOrderItems().stream()
+                    .map(item -> item.getProduct().getUser())
+                    .filter(seller -> seller != null && seller.getUserId().equals(current.getUserId()))
+                    .count();
+            if (ownItems == 0) {
+                throw new AccessDeniedException("You can only update orders for your own products");
+            }
+            // An order has one status and one payment, so there is no such thing
+            // as shipping, or cancelling and refunding, one seller's part of it.
+            if (ownItems < order.getOrderItems().size()) {
+                throw new APIException("This order also contains products from other sellers. "
+                        + "Ask an admin to update it.");
+            }
+        }
+        return updateOrder(orderId, status);
+    }
+
+    @Override
+    @Transactional
+    public OrderDTO cancelOrder(Long orderId, String email) {
+        // Throws if the order is not the caller's.
+        String currentStatus = getOrderById(orderId, email).getOrderStatus();
+        if (!OrderStatus.isAwaitingShipment(currentStatus)) {
+            throw new APIException("This order can no longer be cancelled (status: " + currentStatus + ")");
+        }
+        return updateOrder(orderId, OrderStatus.CANCELLED);
     }
 
     @Override
@@ -355,8 +406,8 @@ public class OrderServiceImpl implements OrderService {
         PriceBreakdown pricing = pricingPipeline.price(
                 PricingContext.of(subtotal, address, request.getCouponCodes()));
 
-        orderPaymentHandler.verify(request.getPaymentMethod(), request.getPgName(),
-                request.getPgPaymentId(), pricing.total());
+        VerifiedPayment verifiedPayment = orderPaymentHandler.verify(
+                request.getPaymentMethod(), request.getPgName(), request.getPgPaymentId(), pricing.total());
 
         consumeCoupons(pricing.appliedCouponIds(), pricing.appliedCouponCodes());
 
@@ -370,8 +421,7 @@ public class OrderServiceImpl implements OrderService {
         order.setCurrencyCode(guestCurrency.currency());
         order.setExchangeRate(guestCurrency.rate());
 
-        order.setPayment(orderPaymentHandler.record(order, request.getPaymentMethod(),
-                request.getPgPaymentId(), request.getPgStatus(), request.getPgResponseMessage(), request.getPgName()));
+        order.setPayment(orderPaymentHandler.record(order, verifiedPayment));
         Order savedOrder = orderRepository.save(order);
 
         orderItems.forEach(item -> item.setOrder(savedOrder));

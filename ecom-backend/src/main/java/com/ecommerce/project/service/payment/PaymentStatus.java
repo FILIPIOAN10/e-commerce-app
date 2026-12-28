@@ -2,7 +2,7 @@ package com.ecommerce.project.service.payment;
 
 import com.ecommerce.project.service.order.OrderStatus;
 
-import java.util.Map;
+import java.util.Arrays;
 import java.util.Optional;
 
 /**
@@ -13,11 +13,17 @@ import java.util.Optional;
  * compiled happily and was always {@code false}, so refunds silently never
  * transitioned the order. Modelling them as distinct types makes that class of
  * bug impossible to express.
+ * <p>
+ * Declared in the order a payment moves through them, which is what
+ * {@link #supersedes} compares: Stripe does not deliver events in order.
  */
 public enum PaymentStatus {
 
-    SUCCEEDED("succeeded"),
+    /** Nothing collected yet: cash on delivery. */
+    PENDING("pending"),
     FAILED("failed"),
+    SUCCEEDED("succeeded"),
+    PARTIALLY_REFUNDED("partially_refunded"),
     REFUNDED("refunded");
 
     private final String value;
@@ -31,17 +37,17 @@ public enum PaymentStatus {
         return value;
     }
 
-    /**
-     * The order status a payment status forces, when it forces one at all.
-     * A successful payment does not move the order: the order is already
-     * {@code Placed} and progresses through the fulfilment flow instead.
-     */
-    private static final Map<PaymentStatus, String> ORDER_STATUS = Map.of(
-            FAILED, OrderStatus.CANCELLED,
-            REFUNDED, OrderStatus.REFUNDED
-    );
+    public static Optional<PaymentStatus> of(String value) {
+        return Arrays.stream(values()).filter(status -> status.value.equals(value)).findFirst();
+    }
 
-    public Optional<String> requiredOrderStatus() {
-        return Optional.ofNullable(ORDER_STATUS.get(this));
+    /**
+     * Whether an event reporting this status may overwrite the stored one. A
+     * card declined on the first try and accepted on the second produces a
+     * {@code payment_failed} that can arrive after the order was paid, and it
+     * must not undo the payment. An unknown stored value is always replaced.
+     */
+    public boolean supersedes(String storedValue) {
+        return of(storedValue).map(stored -> compareTo(stored) >= 0).orElse(true);
     }
 }

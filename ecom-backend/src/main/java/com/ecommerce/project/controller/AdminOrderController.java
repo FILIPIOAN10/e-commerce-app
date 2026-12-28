@@ -76,7 +76,7 @@ public class AdminOrderController extends BaseController {
     @PreAuthorize("hasAnyRole('ADMIN','SELLER')")
     public ResponseEntity<OrderDTO> updateOrderStatusSeller(@PathVariable Long orderId,
                                                       @Valid @RequestBody OrderStatusUpdateDto orderStatusUpdateDto){
-        OrderDTO order = orderService.updateOrder(orderId,orderStatusUpdateDto.getStatus());
+        OrderDTO order = orderService.updateSellerOrder(orderId,orderStatusUpdateDto.getStatus());
         return ok(order);
     }
 }

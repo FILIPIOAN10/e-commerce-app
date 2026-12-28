@@ -11,6 +11,8 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.EqualsAndHashCode;
 
+import java.math.BigDecimal;
+
 @Entity
 @Table(name = "payments")
 @Getter
@@ -41,6 +43,10 @@ public class Payment {
     private String pgStatus;
     private String pgResponseMessage;
     private String pgName;
+
+    /** What Stripe has sent back so far, as reported by {@code charge.refunded}. */
+    @Column(name = "refunded_amount", nullable = false, precision = 12, scale = 2)
+    private BigDecimal refundedAmount = BigDecimal.ZERO;
 
     public Payment(String  paymentMethod, String pgPaymentId, String pgStatus, String pgResponseMessage, String pgName) {
         this.paymentMethod = paymentMethod;

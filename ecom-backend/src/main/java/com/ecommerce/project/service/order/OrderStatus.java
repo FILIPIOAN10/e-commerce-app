@@ -87,6 +87,16 @@ public final class OrderStatus {
         }
     }
 
+    /** Whether {@link #assertTransitionAllowed} would accept this move. */
+    public static boolean canTransition(String from, String to) {
+        return Node.of(from).map(n -> n.allowedNext.contains(to)).orElse(false);
+    }
+
+    /** The goods are still in the warehouse, so the order can be called off. */
+    public static boolean isAwaitingShipment(String status) {
+        return PLACED.equals(status) || PACKED.equals(status);
+    }
+
     /**
      * True when moving from {@code from} to {@code to} must return the reserved
      * stock to inventory: the order currently holds stock and the target status
