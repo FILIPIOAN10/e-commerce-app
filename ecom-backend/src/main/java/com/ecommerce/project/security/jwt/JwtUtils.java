@@ -32,7 +32,7 @@ public class JwtUtils {
     private static final String TOKEN_PURPOSE_CLAIM = "purpose";
     private static final String ACCESS_TOKEN_PURPOSE = "access";
     private static final String TWO_FACTOR_TOKEN_PURPOSE = "2fa_challenge";
-    private static final long TWO_FACTOR_TOKEN_EXPIRATION_MS = 5 * 60 * 1000L;
+    public static final long TWO_FACTOR_TOKEN_EXPIRATION_MS = 5 * 60 * 1000L;
     private static final Logger logger = LoggerFactory.getLogger(JwtUtils.class);
     // Getting JWT From Header
 

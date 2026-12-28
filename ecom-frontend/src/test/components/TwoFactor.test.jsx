@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 vi.mock('../../api/api', () => ({
   default: { get: vi.fn(), post: vi.fn() },
@@ -38,5 +38,40 @@ describe('2FA screens fetch once', () => {
     await settle()
 
     expect(api.post.mock.calls.filter(([url]) => url === '/auth/enable-2fa')).toHaveLength(1)
+  })
+})
+
+describe('turning 2FA off', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.get.mockResolvedValue({ data: { is2faEnabled: true } })
+  })
+
+  const openConfirm = async () => {
+    render(<TwoFactorSettings />)
+    fireEvent.click(await screen.findByText('Disable Two-Factor Authentication'))
+    return screen.getByLabelText(/6-digit code/)
+  }
+
+  it('sends the code, and only once there is one', async () => {
+    api.post.mockResolvedValue({ data: '2FA disabled successfully' })
+    const input = await openConfirm()
+    expect(screen.getByText('Yes, Disable 2FA')).toBeDisabled()
+
+    fireEvent.change(input, { target: { value: '012 345' } })
+    fireEvent.click(screen.getByText('Yes, Disable 2FA'))
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/disable-2fa', { code: 12345 }))
+  })
+
+  it('shows why a code was refused and asks for another', async () => {
+    api.post.mockRejectedValue({ response: { data: { message: 'Invalid 2FA code. 4 attempts remaining.' } } })
+    const input = await openConfirm()
+
+    fireEvent.change(input, { target: { value: '111111' } })
+    fireEvent.click(screen.getByText('Yes, Disable 2FA'))
+
+    expect(await screen.findByText(/4 attempts remaining/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/6-digit code/)).toHaveValue('')
   })
 })

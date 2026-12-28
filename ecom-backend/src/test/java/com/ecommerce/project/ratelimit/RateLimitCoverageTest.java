@@ -54,6 +54,7 @@ class RateLimitCoverageTest {
             // of these two rules meant a six-digit code and nothing counting.
             "POST, /api/auth/public/verify-2fa-login",
             "POST, /api/auth/verify-2fa",
+            "POST, /api/auth/disable-2fa",
             // The pre-existing rules, so removing one is also a failure.
             "POST, /api/auth/signin",
             "POST, /api/auth/signup",

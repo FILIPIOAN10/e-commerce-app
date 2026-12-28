@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import LangLink from "../shared/LangLink";
 import { useLanguage } from "../../context/LanguageContext";
 import { AiOutlineLogin } from "react-icons/ai";
@@ -18,6 +18,8 @@ import { writeJson } from "../../utils/safeStorage";
 const LogIn = () => {
 
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const socialLoginFailed = searchParams.get("error") === "oauth2";
     const lang = useLanguage();
     const [loader,setLoader]= useState(false);
     const [needs2FA, setNeeds2FA] = useState(false);
@@ -74,6 +76,13 @@ const LogIn = () => {
                 </div>
 
                 <hr className="mt-2 mb-5 text-black dark:border-gray-600" />
+
+                {socialLoginFailed && (
+                    <p role="alert" className="mb-4 text-sm text-center text-red-600 dark:text-red-400">
+                        We could not sign you in that way. Check that your email address is
+                        verified with the provider, or log in with your password.
+                    </p>
+                )}
 
                 {/* INPUTS */}
                 <div className="flex flex-col gap-3">

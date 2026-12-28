@@ -58,10 +58,12 @@ const handleSubmit = async (e) => {
         )}
 
         <div className="verify-2fa-content">
-          <div className="email-info">
-            <p className="email-label">Verifying for:</p>
-            <p className="email-value">{email}</p>
-          </div>
+          {email && (
+            <div className="email-info">
+              <p className="email-label">Verifying for:</p>
+              <p className="email-value">{email}</p>
+            </div>
+          )}
 
           <p className="instruction-text">
             Enter the 6-digit code from your authenticator app to complete login.

@@ -22,7 +22,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByEmail(String email);
 
-    Optional<User> findByProviderId(String providerId);
+    /** Both, because an id is only unique within the provider that issued it. */
+    Optional<User> findByProviderAndProviderId(String provider, String providerId);
 
     Boolean existsByUserName(String userName);
 

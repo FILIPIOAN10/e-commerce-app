@@ -1,15 +1,30 @@
-import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useDispatch } from "react-redux";
+import { useLangNavigate } from "../../hooks/useLangNavigate";
 import { useLazyGetUserDetailsQuery } from "../../store/api/authApi";
+import { writeJson } from "../../utils/safeStorage";
+import Verify2FALogin from "../auth/Verify2FALogin";
 import toast from "react-hot-toast";
 
+// An account with 2FA arrives with a challenge instead of a session. It travels
+// in the fragment, which is never sent to a server.
+const readChallenge = () => new URLSearchParams(window.location.hash.slice(1)).get("challenge");
+
 const OAuth2Redirect = () => {
-    const navigate = useNavigate();
+    // Unprefixed, "/login" is read as language "login" and bounced to the home page.
+    const navigate = useLangNavigate();
+    const dispatch = useDispatch();
+    const [challenge] = useState(readChallenge);
     const [trigger, { data, error, isSuccess, isError }] = useLazyGetUserDetailsQuery();
 
     useEffect(() => {
-        trigger();
-    }, [trigger]);
+        if (challenge) {
+            // Keep it out of the browser history.
+            window.history.replaceState(window.history.state, "", window.location.pathname);
+        } else {
+            trigger();
+        }
+    }, [challenge, trigger]);
 
     useEffect(() => {
         if (isSuccess && data) {
@@ -21,6 +36,21 @@ const OAuth2Redirect = () => {
             navigate("/login");
         }
     }, [isSuccess, isError, data, error, navigate]);
+
+    if (challenge) {
+        return (
+            <Verify2FALogin
+                jwtToken={challenge}
+                onVerifySuccess={(authData) => {
+                    writeJson("auth", authData);
+                    dispatch({ type: "LOGIN_USER", payload: authData });
+                    toast.success("Login successful!");
+                    navigate("/");
+                }}
+                onCancel={() => navigate("/login")}
+            />
+        );
+    }
 
     return (
         <div className="min-h-[calc(100vh-64px)] flex justify-center items-center">

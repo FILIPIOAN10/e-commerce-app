@@ -14,6 +14,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
+import com.ecommerce.project.payload.request.TwoFactorCodeRequest;
 import com.ecommerce.project.payload.request.TwoFactorLoginRequest;
 import jakarta.validation.Valid;
 
@@ -40,9 +41,9 @@ public class TwoFactorController {
     }
 
     @PostMapping("/disable-2fa")
-    public ResponseEntity<String> disable2FA() {
+    public ResponseEntity<String> disable2FA(@Valid @RequestBody TwoFactorCodeRequest request) {
         Long userId = authUtil.loggedInUserId();
-        twoFactorService.disable2FA(userId);
+        twoFactorService.disable2FA(userId, request.code());
         return ResponseEntity.ok("2FA disabled successfully");
     }
 
@@ -79,6 +80,7 @@ public class TwoFactorController {
                     twoFactorService.complete2FALogin(requestBody.jwtToken(), requestBody.code());
             return ResponseEntity.ok()
                     .header(HttpHeaders.SET_COOKIE, result.getJwtCookie().toString())
+                    .header(HttpHeaders.SET_COOKIE, result.getRefreshCookie().toString())
                     .body(result.getResponse());
         } catch (InvalidCredentialsException | UserNotFoundException e) {
             // Narrower than the RuntimeException it replaces, so that

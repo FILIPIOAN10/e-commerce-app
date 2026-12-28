@@ -86,7 +86,9 @@ export const updateProfile = (sendData, toast, setLoader) => async (dispatch, ge
         };
         dispatch({ type: "LOGIN_USER", payload: updatedAuth });
         writeJson("auth", updatedAuth);
-        toast.success("Profile updated successfully");
+        toast.success(updatedAuth.email === currentAuth.email
+            ? "Profile updated successfully"
+            : `Profile updated. Open the link we sent to ${updatedAuth.email} before you next log in.`);
     } catch (error) {
         toast.error(error?.response?.data?.message || "Failed to update profile");
     } finally {

@@ -305,6 +305,19 @@
   border-color: #f59e0b;
 }
 
+.disable-code-input {
+  display: block;
+  width: 140px;
+  margin-bottom: 16px;
+  padding: 8px 12px;
+  border: 1px solid #ffc107;
+  border-radius: 6px;
+  background-color: #fff;
+  color: #1f2937;
+  font-size: 18px;
+  letter-spacing: 4px;
+}
+
 .confirm-text {
   margin: 0 0 16px 0;
   color: #856404;

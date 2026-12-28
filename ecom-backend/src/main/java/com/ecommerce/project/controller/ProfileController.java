@@ -1,10 +1,12 @@
 package com.ecommerce.project.controller;
 
+import com.ecommerce.project.payload.AuthenticationResult;
 import com.ecommerce.project.security.request.ChangePasswordRequest;
 import com.ecommerce.project.security.request.UpdateProfileRequest;
 import com.ecommerce.project.security.response.UserInfoResponse;
 import com.ecommerce.project.service.ProfileService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -49,8 +51,11 @@ public class ProfileController {
     public ResponseEntity<?> changePassword(@Valid @RequestBody ChangePasswordRequest request,
                                             Authentication authentication) {
         try {
-            profileService.changePassword(request, authentication);
-            return ResponseEntity.ok(Map.of("message", "Password changed successfully"));
+            AuthenticationResult session = profileService.changePassword(request, authentication);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.SET_COOKIE, session.getJwtCookie().toString())
+                    .header(HttpHeaders.SET_COOKIE, session.getRefreshCookie().toString())
+                    .body(Map.of("message", "Password changed. Your other devices have been signed out."));
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
