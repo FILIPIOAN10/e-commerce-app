@@ -10,6 +10,12 @@ public class ResourceNotFoundException extends RuntimeException {
 
     public ResourceNotFoundException() {
     }
+
+    /** For answers that must not repeat which identifier missed. */
+    public ResourceNotFoundException(String message) {
+        super(message);
+    }
+
     /**
      * Construiește eroarea pe baza numelui resursei și numelui câmpului.
      */

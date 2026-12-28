@@ -1,9 +1,10 @@
-import { Button, Step, StepLabel, Stepper } from '@mui/material';
-import React, { useEffect, useState } from 'react'
+import { Alert, Button, Step, StepLabel, Stepper } from '@mui/material';
+import React, { useEffect, useRef, useState } from 'react'
 import AddressInfo from './AddressInfo';
 import { useDispatch, useSelector } from 'react-redux';
-import { addPaymentMethod, getUserAddresses, selectedUserCheckoutAddress as setCheckoutAddress } from '../../store/actions';
+import { addPaymentMethod, getUserAddresses, selectedUserCheckoutAddress as setCheckoutAddress, syncServerCart } from '../../store/actions';
 import toast from 'react-hot-toast';
+import LangLink from '../shared/LangLink';
 import Skeleton from '../shared/Skeleton';
 import ErrorPage from '../shared/ErrorPage';
 import PaymentMethod from './PaymentMethod';
@@ -34,7 +35,7 @@ const Checkout = () => {
 
     const [activeStep,setActiveStep] = useState(() => loadSavedProgress()?.activeStep ?? 0);
     const {isLoading ,errorMessage} = useSelector((state)=> state.errors);
-    const {cart ,totalPrice} = useSelector((state)=> state.carts);
+    const {cart ,totalPrice, cartId} = useSelector((state)=> state.carts);
     const dispatch = useDispatch();
 
     const {address,selectedUserCheckoutAddress} = useSelector(
@@ -42,6 +43,23 @@ const Checkout = () => {
     );
 
     const {paymentMethod} = useSelector((state) => state.payment);
+    const {appliedCoupons} = useSelector((state) => state.coupon);
+    const [restored, setRestored] = useState(false);
+    const [cartSynced, setCartSynced] = useState(Boolean(cartId) || !cart?.length);
+    const [cartError, setCartError] = useState("");
+    // Prices come from the server's cart and its coupons, so no step is shown
+    // before both are what the customer last saw.
+    const ready = restored && cartSynced;
+
+    // Without a cartId this cart was read from the browser (a reload, a login),
+    // and the server may hold another one. Once: React mounts effects twice in
+    // development, and two pushes at the same time collide.
+    const syncStarted = useRef(false);
+    useEffect(() => {
+      if (cartSynced || syncStarted.current) return;
+      syncStarted.current = true;
+      dispatch(syncServerCart(setCartError)).then(() => setCartSynced(true));
+    }, [cartSynced, dispatch]);
 
     // Restore selections from sessionStorage on mount
     useEffect(() => {
@@ -52,16 +70,22 @@ const Checkout = () => {
       if (saved?.paymentMethod) {
         dispatch(addPaymentMethod(saved.paymentMethod));
       }
+      if (saved?.appliedCoupons?.length) {
+        dispatch({ type: "couponsRestored", payload: saved.appliedCoupons });
+      }
+      setRestored(true);
     }, [dispatch]);
 
     // Persist progress whenever it changes
     useEffect(() => {
+      if (!restored) return;
       saveProgress({
         activeStep,
         selectedUserCheckoutAddress,
         paymentMethod,
+        appliedCoupons,
       });
-    }, [activeStep, selectedUserCheckoutAddress, paymentMethod]);
+    }, [restored, activeStep, selectedUserCheckoutAddress, paymentMethod, appliedCoupons]);
 
     const handleBack = () =>{
       setActiveStep((prevStep) => prevStep -1);
@@ -100,7 +124,11 @@ const Checkout = () => {
         ))}
       </Stepper>
 
-        {isLoading ? (
+        {cartError ? (
+          <Alert severity='error' className='max-w-lg mx-auto mt-8'>
+            {cartError} <LangLink className='underline' to='/cart'>Review your cart</LangLink>
+          </Alert>
+        ) : isLoading || !ready ? (
           <div className='lg:w-[80%] mx-auto py-5'> 
             <Skeleton/>
           </div>
@@ -113,7 +141,7 @@ const Checkout = () => {
                                   cart={cart}
                                   address={selectedUserCheckoutAddress}
                                   paymentMethod={paymentMethod}  />}
-        {activeStep === 3 && 
+        {activeStep === 3 &&
         
         <>
           {paymentMethod === "Stripe" ? (
@@ -140,14 +168,14 @@ const Checkout = () => {
       {activeStep !== steps.length - 1  && (
         <button
         disabled ={
-            errorMessage ||  (
+            errorMessage || cartError || !ready || (
               (activeStep === 0 ? !selectedUserCheckoutAddress 
                 : activeStep === 1  ? !paymentMethod : false)
             )
         }
           className={`bg-custom-blue font-semibold px-6 h-10 rounded-md text-white
             ${
-              errorMessage ||
+              errorMessage || cartError || !ready ||
               ( activeStep === 0 && !selectedUserCheckoutAddress ) || 
               (activeStep === 1  && !paymentMethod)
               ? "opacity-60"

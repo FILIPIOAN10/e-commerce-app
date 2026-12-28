@@ -79,11 +79,13 @@ public class OrderController extends BaseController {
                         currency)));
     }
     @PostMapping("/order/stripe-client-secret")
-    public ResponseEntity<String> createStripeClientSecret(@Valid @RequestBody StripePaymentDto stripePaymentDto) throws StripeException {
+    public ResponseEntity<StripeCheckoutDTO> createStripeClientSecret(@Valid @RequestBody StripePaymentDto stripePaymentDto) throws StripeException {
 
         PaymentIntent paymentIntent = stripeService.paymentIntent(stripePaymentDto);
-        return  created(paymentIntent.getClientSecret());
-
+        return created(new StripeCheckoutDTO(
+                paymentIntent.getClientSecret(),
+                BigDecimal.valueOf(paymentIntent.getAmount(), 2),
+                StripeService.SETTLEMENT_CURRENCY));
     }
     @GetMapping("/orders/my-orders")
     @PreAuthorize("isAuthenticated()")
@@ -126,6 +128,19 @@ public class OrderController extends BaseController {
                 request,
                 OrderDTO.class,
                 () -> created(orderService.placeGuestOrder(request)));
+    }
+
+    @Tag(name = "Order")
+    @PostMapping("/public/orders/guest/preview")
+    public ResponseEntity<OrderSummaryDTO> previewGuestOrder(@Valid @RequestBody GuestOrderPreviewDTO request) {
+        return ok(orderService.previewGuestOrder(request));
+    }
+
+    /** A POST so that the email stays out of URLs, and so out of access logs. */
+    @Tag(name = "Order")
+    @PostMapping("/public/orders/track")
+    public ResponseEntity<OrderTrackingDTO> trackGuestOrder(@Valid @RequestBody GuestOrderLookupDTO request) {
+        return ok(orderService.trackGuestOrder(request.orderId(), request.email()));
     }
 
     @GetMapping("/orders/track/{orderId}")

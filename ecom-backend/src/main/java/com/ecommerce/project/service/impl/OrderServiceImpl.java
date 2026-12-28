@@ -5,9 +5,11 @@ import com.ecommerce.project.exception.ResourceNotFoundException;
 import com.ecommerce.project.model.*;
 import com.ecommerce.project.payload.CartItemDTO;
 import com.ecommerce.project.payload.GuestCheckoutRequestDTO;
+import com.ecommerce.project.payload.GuestOrderPreviewDTO;
 import com.ecommerce.project.payload.OrderDTO;
 import com.ecommerce.project.payload.OrderResponse;
 import com.ecommerce.project.payload.OrderSummaryDTO;
+import com.ecommerce.project.payload.OrderTrackingDTO;
 import com.ecommerce.project.repository.*;
 import com.ecommerce.project.service.InventoryReservationService;
 import com.ecommerce.project.service.OrderService;
@@ -321,9 +323,14 @@ public class OrderServiceImpl implements OrderService {
         PriceBreakdown pricing = pricingPipeline.price(
                 PricingContext.of(cart.getTotalPrice(), address, couponCodes));
 
-        OrderSummaryDTO summary = new OrderSummaryDTO();
+        OrderSummaryDTO summary = toSummary(pricing, currencyCode);
         summary.setEmail(emailId);
         summary.setAddressId(addressId);
+        return summary;
+    }
+
+    private OrderSummaryDTO toSummary(PriceBreakdown pricing, String currencyCode) {
+        OrderSummaryDTO summary = new OrderSummaryDTO();
         summary.setSubtotal(pricing.subtotal().toBigDecimal());
         summary.setDiscountAmount(pricing.discountTotal().toBigDecimal());
         summary.setShippingCost(pricing.shippingTotal().toBigDecimal());
@@ -361,14 +368,12 @@ public class OrderServiceImpl implements OrderService {
     @Transactional
     public OrderDTO placeGuestOrder(GuestCheckoutRequestDTO request) {
         Address address = orderDtoAssembler.toAddress(request.getAddress());
+        // Always a new row. An id in the request used to make save() a merge, and
+        // a stranger's saved address was overwritten and taken off their account.
+        address.setAddressId(null);
         address = addressRepository.save(address);
 
-        if (request.getItems() == null || request.getItems().isEmpty()) {
-            throw new APIException("Cart is Empty");
-        }
-
-        Money subtotal = Money.ZERO;
-        List<OrderItem> orderItems = new ArrayList<>();
+        List<OrderItem> orderItems = guestOrderItems(request.getItems());
 
         Order order = new Order();
         order.setEmail(request.getEmail());
@@ -376,35 +381,8 @@ public class OrderServiceImpl implements OrderService {
         order.setOrderStatus("Placed");
         order.setAddress(address);
 
-        for (CartItemDTO dto : request.getItems()) {
-            if (dto.getQuantity() == null || dto.getQuantity() <= 0) {
-                throw new APIException("Quantity must be greater than zero for product " + dto.getProductId());
-            }
-
-            Product product = productRepository.findById(dto.getProductId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Product", "productId", dto.getProductId()));
-
-            if (product.getQuantity() < dto.getQuantity()) {
-                throw new APIException("Insufficient stock for product: "
-                        + product.getProductName()
-                        + ". Available: " + product.getQuantity()
-                        + ", requested: " + dto.getQuantity());
-            }
-
-            BigDecimal price = product.getSpecialPrice();
-            subtotal = subtotal.add(Money.of(price).times(dto.getQuantity()));
-
-            OrderItem orderItem = new OrderItem();
-            orderItem.setProduct(product);
-            orderItem.setQuantity(dto.getQuantity());
-            orderItem.setDiscount(product.getDiscount());
-            orderItem.setOrderedProductPrice(price);
-            orderItem.setOrder(order);
-            orderItems.add(orderItem);
-        }
-
         PriceBreakdown pricing = pricingPipeline.price(
-                PricingContext.of(subtotal, address, request.getCouponCodes()));
+                PricingContext.of(subtotalOf(orderItems), address, request.getCouponCodes()));
 
         VerifiedPayment verifiedPayment = orderPaymentHandler.verify(
                 request.getPaymentMethod(), request.getPgName(), request.getPgPaymentId(), pricing.total());
@@ -433,6 +411,73 @@ public class OrderServiceImpl implements OrderService {
         eventPublisher.publishEvent(new OrderPlacedEvent(request.getEmail(), savedOrder.getId(), pricing.total().toBigDecimal(), guestOrderDTO));
 
         return guestOrderDTO;
+    }
+
+    /**
+     * What {@link #placeGuestOrder} would charge, by the same items, prices and
+     * rules. Nothing is reserved or written: anybody can call this.
+     */
+    @Override
+    public OrderSummaryDTO previewGuestOrder(GuestOrderPreviewDTO request) {
+        Address destination = new Address();
+        destination.setCountry(request.country());
+
+        PriceBreakdown pricing = pricingPipeline.price(
+                PricingContext.of(subtotalOf(guestOrderItems(request.items())), destination, List.of()));
+        return toSummary(pricing, null);
+    }
+
+    /**
+     * Guest orders only. An order placed from an account is behind that account's
+     * login, so knowing its number and the owner's email must not open it here;
+     * and every miss gets the same answer, or this would say which orders exist.
+     */
+    @Override
+    public OrderTrackingDTO trackGuestOrder(Long orderId, String email) {
+        return orderRepository.findByIdWithDetails(orderId)
+                .filter(order -> order.getAddress() != null && order.getAddress().getUser() == null)
+                .filter(order -> order.getEmail() != null && order.getEmail().equalsIgnoreCase(email.trim()))
+                .map(orderDtoAssembler::forGuestTracking)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "We could not find a guest order with this number and email."));
+    }
+
+    private List<OrderItem> guestOrderItems(List<CartItemDTO> requested) {
+        if (requested == null || requested.isEmpty()) {
+            throw new APIException("Cart is Empty");
+        }
+        List<OrderItem> orderItems = new ArrayList<>();
+        for (CartItemDTO dto : requested) {
+            if (dto.getQuantity() == null || dto.getQuantity() <= 0) {
+                throw new APIException("Quantity must be greater than zero for product " + dto.getProductId());
+            }
+
+            Product product = productRepository.findById(dto.getProductId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Product", "productId", dto.getProductId()));
+
+            if (product.getQuantity() < dto.getQuantity()) {
+                throw new APIException("Insufficient stock for product: "
+                        + product.getProductName()
+                        + ". Available: " + product.getQuantity()
+                        + ", requested: " + dto.getQuantity());
+            }
+
+            OrderItem orderItem = new OrderItem();
+            orderItem.setProduct(product);
+            orderItem.setQuantity(dto.getQuantity());
+            orderItem.setDiscount(product.getDiscount());
+            orderItem.setOrderedProductPrice(product.getSpecialPrice());
+            orderItems.add(orderItem);
+        }
+        return orderItems;
+    }
+
+    private static Money subtotalOf(List<OrderItem> items) {
+        Money subtotal = Money.ZERO;
+        for (OrderItem item : items) {
+            subtotal = subtotal.add(Money.of(item.getOrderedProductPrice()).times(item.getQuantity()));
+        }
+        return subtotal;
     }
 
     /**

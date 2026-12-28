@@ -1,28 +1,36 @@
 import { Skeleton } from '@mui/material';
 import { PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
 import React, { useState } from 'react'
+import { formatPrice } from '../../utils/formatPrice';
 import { langPath } from '../../utils/languagePath';
 
-const PaymentForm = ({clientSecret,totalPrice}) => {
+/** `amount` is what Stripe will charge, never the cart total. */
+const PaymentForm = ({clientSecret, amount, beforeConfirm}) => {
 
     const stripe = useStripe();
     const elements = useElements();
     const [errorMessage,setErrorMessage] = useState("");
+    const [submitting,setSubmitting] = useState(false);
     
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if(!stripe || !elements){
+        if(!stripe || !elements || submitting){
             return;
         }
-         
+        setSubmitting(true);
+        setErrorMessage("");
+
         // checking form for errors
         const {error: submitError} = await elements.submit();
         
         if(submitError) {
             setErrorMessage(submitError.message);
+            setSubmitting(false);
             return;
         }
         
+        beforeConfirm();
+
         // confirm the payment with stripe
         const {error} = await stripe.confirmPayment({
             elements,
@@ -34,7 +42,7 @@ const PaymentForm = ({clientSecret,totalPrice}) => {
         
         if(error){
             setErrorMessage(error.message);
-            return false;
+            setSubmitting(false);
         }
     };
     
@@ -59,9 +67,8 @@ const PaymentForm = ({clientSecret,totalPrice}) => {
         )}
         <button
           className='text-white w-full px-5 py-[10px] bg-black mt-2 rounded-md font-bold disabled:opacity-50 disabled:animate-pulse'
-            disabled={!stripe || isLoading}>
-            {!isLoading ? `Pay $ ${Number(totalPrice).toFixed(2)}`:
-             "Processing"}
+            disabled={submitting}>
+            {submitting ? "Processing..." : `Pay ${formatPrice(amount)}`}
             </button>        
         </>)}
     </form>

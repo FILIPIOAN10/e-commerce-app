@@ -7,6 +7,7 @@ import com.ecommerce.project.payload.AddressDTO;
 import com.ecommerce.project.payload.OrderDTO;
 import com.ecommerce.project.payload.OrderItemDTO;
 import com.ecommerce.project.payload.OrderResponse;
+import com.ecommerce.project.payload.OrderTrackingDTO;
 import com.ecommerce.project.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
 import org.modelmapper.ModelMapper;
@@ -86,6 +87,14 @@ public class OrderDtoAssembler {
                 .map(item -> modelMapper.map(item, OrderItemDTO.class))
                 .toList());
         return orderDTO;
+    }
+
+    public OrderTrackingDTO forGuestTracking(Order order) {
+        return new OrderTrackingDTO(order.getId(), order.getOrderDate(), order.getOrderStatus(),
+                order.getOrderItems().stream()
+                        .map(item -> modelMapper.map(item, OrderItemDTO.class))
+                        .toList(),
+                order.getDiscountAmount(), order.getShippingCost(), order.getTaxAmount(), order.getTotalAmount());
     }
 
     /** Plain DTO for a status-update response. */

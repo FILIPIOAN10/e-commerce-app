@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import api from "../../api/api";
 import { langPath } from "../../utils/languagePath";
+import { errorMessage } from "../../utils/errorMessage";
 import { writeJson } from "../../utils/safeStorage";
 
 const renderAddedToCartToast = (productName, navigate, toast, t) =>
@@ -65,8 +66,11 @@ const takeCartSnapshot = (getState) => ({
  * in the cart" or "cart not found" for a line the user is looking at. This
  * replaces the server cart with what the user sees, which is the only copy
  * they can reason about, and is what POST /cart/create is for.
+ *
+ * `onError` gets the server's reason when it refuses, a product sold out for
+ * instance. Resolves to whether the two carts now agree.
  */
-export const syncServerCart = () => async (dispatch, getState) => {
+export const syncServerCart = (onError) => async (dispatch, getState) => {
     const items = getState().carts.cart.map(({ productId, quantity }) => ({ productId, quantity }));
     if (items.length === 0) return false;
     try {
@@ -80,7 +84,8 @@ export const syncServerCart = () => async (dispatch, getState) => {
         });
         writeJson("cartItems", data.products);
         return true;
-    } catch {
+    } catch (error) {
+        onError?.(errorMessage(error, "We could not update your cart."));
         return false;
     }
 };

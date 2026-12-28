@@ -36,22 +36,6 @@ const cartApi = apiSlice.injectEndpoints({
                 }
             },
         }),
-        createCart: builder.mutation({
-            query: (cartItems) => ({
-                url: "/cart/create",
-                method: "post",
-                body: cartItems,
-            }),
-            invalidatesTags: ["Cart"],
-            async onQueryStarted(_, { dispatch, queryFulfilled }) {
-                try {
-                    const { data } = await queryFulfilled;
-                    syncCartToReducer(dispatch, data);
-                } catch {
-                    // handled by hook
-                }
-            },
-        }),
         increaseCartQuantity: builder.mutation({
             query: (productId) => ({
                 url: `/cart/products/${productId}/quantity/plus`,
@@ -133,7 +117,6 @@ const cartApi = apiSlice.injectEndpoints({
 
 export const {
     useGetUserCartQuery,
-    useCreateCartMutation,
     useIncreaseCartQuantityMutation,
     useDecreaseCartQuantityMutation,
     useSaveItemForLaterMutation,

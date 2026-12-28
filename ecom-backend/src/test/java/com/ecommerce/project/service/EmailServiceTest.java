@@ -14,6 +14,8 @@ import java.math.BigDecimal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -98,6 +100,10 @@ class EmailServiceTest {
             }
         }
         assertThat(hasInvoice).as("invoice PDF attached").isTrue();
+
+        // The page the storefront really has; /orders/42 was never one.
+        verify(templateService).render(eq("order-confirmation"), argThat(values ->
+                String.valueOf(values.get("trackLink")).endsWith("/en/track-order?order=42")));
         verify(invoiceService).generateInvoicePdf(42L);
     }
 }

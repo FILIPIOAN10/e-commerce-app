@@ -9,6 +9,8 @@ const initialState = {
     coupons: [],
 };
 
+const sameCodes = (a = [], b = []) => a.length === b.length && a.every((code, i) => code === b[i]);
+
 const couponReducer = (state = initialState, action) => {
     switch (action.type) {
         case "couponValidateSuccess":
@@ -20,6 +22,9 @@ const couponReducer = (state = initialState, action) => {
                 finalAmount: action.payload.finalAmount,
                 error: null,
             };
+        // After a reload: only the codes; the server prices them again.
+        case "couponsRestored":
+            return { ...state, appliedCoupons: action.payload };
         case "orderSummarySuccess":
             return {
                 ...state,
@@ -27,7 +32,11 @@ const couponReducer = (state = initialState, action) => {
                 shippingCost: action.payload.shippingCost,
                 taxAmount: action.payload.taxAmount || 0,
                 finalAmount: action.payload.totalAmount,
-                appliedCoupons: action.payload.appliedCoupons,
+                // The same codes stay the same array: OrderSummary asks for a new
+                // preview when it changes, and each answer brings its own copy.
+                appliedCoupons: sameCodes(state.appliedCoupons, action.payload.appliedCoupons)
+                    ? state.appliedCoupons
+                    : action.payload.appliedCoupons,
                 error: null,
             };
         case "couponError":

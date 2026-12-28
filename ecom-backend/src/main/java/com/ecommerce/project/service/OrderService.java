@@ -1,9 +1,11 @@
 package com.ecommerce.project.service;
 
 import com.ecommerce.project.payload.GuestCheckoutRequestDTO;
+import com.ecommerce.project.payload.GuestOrderPreviewDTO;
 import com.ecommerce.project.payload.OrderDTO;
 import com.ecommerce.project.payload.OrderResponse;
 import com.ecommerce.project.payload.OrderSummaryDTO;
+import com.ecommerce.project.payload.OrderTrackingDTO;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -23,6 +25,10 @@ public interface OrderService {
     BigDecimal calculateShippingCost(Long addressId, BigDecimal cartTotal);
 
     OrderDTO placeGuestOrder(GuestCheckoutRequestDTO request);
+
+    OrderSummaryDTO previewGuestOrder(GuestOrderPreviewDTO request);
+
+    OrderTrackingDTO trackGuestOrder(Long orderId, String email);
 
     OrderResponse getAllOrders(Integer pageNumber, Integer pageSize, String sortBy, String sortOrder);
 

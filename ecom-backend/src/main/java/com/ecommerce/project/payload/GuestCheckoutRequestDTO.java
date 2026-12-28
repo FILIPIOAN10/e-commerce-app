@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -19,6 +20,7 @@ public class GuestCheckoutRequestDTO {
     @Email
     private String email;
 
+    @NotNull
     @Valid
     private AddressDTO address;
 
@@ -36,5 +38,5 @@ public class GuestCheckoutRequestDTO {
     private String currencyCode;
 
     @NotEmpty
-    private List<CartItemDTO> items;
+    private List<@Valid CartItemDTO> items;
 }
