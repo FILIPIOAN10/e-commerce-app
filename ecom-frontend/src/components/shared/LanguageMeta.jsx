@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { SUPPORTED_LANGUAGES, DEFAULT_LANGUAGE } from "../../i18n";
 import { stripLangPrefix } from "../../utils/languagePath";
 
-const siteUrl = import.meta.env.VITE_SITE_URL || "https://e-shop.example.com";
+const siteUrl = import.meta.env.VITE_SITE_URL || window.location.origin;
 
 const LanguageMeta = () => {
   const location = useLocation();

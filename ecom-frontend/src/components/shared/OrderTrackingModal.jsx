@@ -5,6 +5,7 @@ import { RxCross1 } from "react-icons/rx";
 import { formatPrice } from "../../utils/formatPrice";
 import Skeleton from "../shared/Skeleton";
 import api from "../../api/api";
+import { BACKEND_URL } from "../../utils/backendUrl";
 
 const TRACKING_STEPS = [
     { key: "Placed", label: "Order Placed", icon: FaClipboardList, color: "bg-blue-500" },
@@ -129,7 +130,7 @@ const OrderTrackingModal = ({ open, setOpen, orderId }) => {
                                             {order.items?.map((item) => (
                                                 <div key={item.orderItemId} className="flex items-center gap-3">
                                                     <img
-                                                        src={`${import.meta.env.VITE_BACK_END_URL || "http://localhost:8080"}/images/${item.product?.image}`}
+                                                        src={`${BACKEND_URL}/images/${item.product?.image}`}
                                                         alt={item.product?.productName}
                                                         className="w-12 h-12 rounded object-cover"
                                                     />

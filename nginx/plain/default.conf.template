@@ -1,0 +1,16 @@
+# EDGE_MODE=plain: something in front already does HTTPS (Cloudflare Tunnel, a
+# load balancer, another reverse proxy). Never expose this to the internet by
+# itself: the session cookies are Secure, so nobody could sign in over HTTP.
+include /etc/nginx/shop/upstreams.conf;
+
+# Whoever terminated TLS says which scheme the browser used.
+map $http_x_forwarded_proto $edge_proto {
+    default $http_x_forwarded_proto;
+    ''      $scheme;
+}
+
+server {
+    listen 80 default_server;
+
+    include /etc/nginx/shop/shop.conf;
+}

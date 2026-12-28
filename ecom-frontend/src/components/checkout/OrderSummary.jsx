@@ -3,6 +3,7 @@ import { formatPriceCalculation } from '../../utils/formatPrice'
 import { useDispatch, useSelector } from 'react-redux'
 import CouponInput from './CouponInput'
 import { previewOrder } from '../../store/actions'
+import { BACKEND_URL } from "../../utils/backendUrl";
 
 const OrderSummary = ({totalPrice,cart,address,paymentMethod}) => {
   const dispatch = useDispatch();
@@ -72,7 +73,7 @@ const OrderSummary = ({totalPrice,cart,address,paymentMethod}) => {
                         <div className='space-y-2'>
                             {cart?.map((item) => (
                                 <div key={item?.productId} className='flex items-center'>
-                                    <img src= {`${import.meta.env.VITE_BACK_END_URL || "http://localhost:8080"}/images/${
+                                    <img src= {`${BACKEND_URL}/images/${
                                         item?.image
                                     }`}
                                         alt='Product'

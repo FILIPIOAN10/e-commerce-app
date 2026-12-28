@@ -13,9 +13,9 @@ internet ── nginx ──┬── backend (Spring Boot)
                     └── postgres (optional self-hosted)
 ```
 
-- `nginx` is the public edge. It serves the frontend, proxies `/api/*`, `/images/*` and `/actuator/health` to the backend, and blocks the rest of `/actuator/*`.
+- `nginx` is the public edge. It does HTTPS, serves the frontend, proxies `/api/*`, `/images/*`, the social login addresses and `/actuator/health` to the backend, and blocks the rest of `/actuator/*`. Its configuration is in `nginx/`: `shop.conf` holds the routes, `tls/` and `plain/` the two edge modes.
 - `backend` runs with `SPRING_PROFILES_ACTIVE=prod` and uses environment variables for all credentials.
-- `frontend` is a static nginx build. `VITE_BACK_END_URL=/api` is set at build time so the browser calls the same origin.
+- `frontend` is a static nginx build. The browser calls the same origin the page came from. The Stripe publishable key is part of the build, so changing it means building the image again.
 - `redis` is protected with `requirepass` and persists data with AOF.
 - `postgres` is optional; you can replace it with a managed Postgres (AWS RDS, Supabase, DigitalOcean, etc.).
 
@@ -50,9 +50,10 @@ Required variables for `docker-compose.prod.yml`:
 | `JWT_SECRET` | 256-bit base64 secret (e.g. `openssl rand -base64 32`) |
 | `BACKEND_IMAGE` | Image tag, e.g. `ghcr.io/owner/ecommerce-backend:v1.0.0` |
 | `FRONTEND_IMAGE` | Image tag, e.g. `ghcr.io/owner/ecommerce-frontend:v1.0.0` |
-| `VITE_BACK_END_URL` | Leave as `/api` when nginx is in front |
+| `DOMAIN` | Public host name, e.g. `shop.example.com` |
+| `FRONTEND_URL` | Public URL, e.g. `https://shop.example.com`. Every emailed link starts with it |
 | `STRIPE_SECRET_KEY` | Stripe secret key |
-| `STRIPE_WEBHOOK_SECRET` | Stripe webhook endpoint secret |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret of the Stripe webhook endpoint, `https://<domain>/api/public/webhooks/stripe` |
 | `SPRING_MAIL_*` | SMTP host, port, username and password |
 
 Optional but recommended:
@@ -61,8 +62,9 @@ Optional but recommended:
 | --- | --- |
 | `JWT_EXPIRATION_MS` | Access token lifetime (default 15 min) |
 | `JWT_REFRESH_EXPIRATION_MS` | Refresh token lifetime (default 7 days) |
-| `FRONTEND_URL` | Public URL, e.g. `https://yourdomain.com` |
-| `IMAGE_BASE_URL` | Public image URL, e.g. `https://yourdomain.com/images` |
+| `EDGE_MODE` | `tls` (default) or `plain`, see section 4 |
+| `IMAGE_BASE_URL` | Public image URL (default `<FRONTEND_URL>/images`) |
+| `GOOGLE_CLIENT_*`, `GITHUB_CLIENT_*` | Social login. Register `https://<domain>/login/oauth2/code/google` and `.../github` as the redirect addresses |
 
 ---
 
@@ -80,17 +82,18 @@ If you want a managed database instead of the local `postgres` service:
 
 ---
 
-## 4. SSL / HTTPS
+## 4. HTTPS
 
-The provided `nginx/nginx.prod.conf` listens on port 80. For HTTPS, place a reverse proxy in front (Cloudflare, AWS ALB, Caddy or a separate nginx with Let's Encrypt) and forward traffic to `localhost:80`.
+The session cookies are `Secure`, so the shop only works over HTTPS. There are two ways to run the edge, chosen with `EDGE_MODE` in `.env`.
 
-A minimal Caddy option:
+**`EDGE_MODE=tls` (default).** nginx gets a certificate from Let's Encrypt and renews it by itself. It needs:
 
-```Caddyfile
-yourdomain.com {
-    reverse_proxy localhost:80
-}
-```
+- `DOMAIN` set to the public host name, with its DNS pointing at this server. Several names are separated by a space: `DOMAIN="example.com www.example.com"`.
+- Ports 80 and 443 reachable from the internet. Port 80 answers the certificate challenge and redirects everything else.
+
+For the first few seconds, until the certificate arrives, HTTPS connections are refused. If that goes on, look for `acme` in `docker compose -f docker-compose.prod.yml logs nginx`. Let's Encrypt limits how often it issues for a domain, so try a new server with `ACME_DIRECTORY=https://acme-staging-v02.api.letsencrypt.org/directory` first (browsers will not trust that certificate), then remove the line and delete the `acme-state` volume.
+
+**`EDGE_MODE=plain`.** For when something in front already does HTTPS: a Cloudflare Tunnel, a load balancer, another reverse proxy. nginx serves plain HTTP on port 80, so that port must not be reachable from the internet. The proxy has to send `X-Forwarded-For` and `X-Forwarded-Proto`. If it connects from a public address, also give its ranges to the backend as a regular expression in `SERVER_TOMCAT_REMOTEIP_TRUSTED_PROXIES` (add it to the backend's `environment`), or all visitors share one rate limit.
 
 ---
 
@@ -105,7 +108,8 @@ Verify everything is up:
 
 ```bash
 docker compose -f docker-compose.prod.yml ps
-curl -s http://localhost:8080/actuator/health
+curl -s http://localhost/actuator/health
+curl -sI https://<domain>
 ```
 
 ---
@@ -127,6 +131,12 @@ Required repository secrets:
 - `DEPLOY_SSH_KEY`
 - Optional: `DEPLOY_PATH` (defaults to `/opt/ecommerce`)
 
+Required repository **variable** (Settings > Secrets and variables > Actions > Variables):
+
+- `VITE_STRIPE_PUBLISHABLE_KEY`, the `pk_...` key. The build stops without it, because the shop would go live with a card form that never appears.
+
+The workflow only changes the image tags. `docker-compose.prod.yml` and the `nginx/` folder on the server are **not** updated by it: copy them over when they change, then run `docker compose -f docker-compose.prod.yml up -d --force-recreate nginx`.
+
 ---
 
 ## 7. Operations
@@ -142,6 +152,32 @@ docker compose -f docker-compose.prod.yml logs -f backend
 ```bash
 docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U $POSTGRES_USER -d $POSTGRES_DB > backup.sql
 ```
+
+### Back up the uploaded files
+
+Product images, avatars and dispute evidence live in two volumes, not in the database:
+
+```bash
+docker compose -f docker-compose.prod.yml exec -T backend tar -cf - images dispute-evidence > uploads.tar
+```
+
+They survive a deploy and `docker compose down`, but not `down -v`.
+
+### Move an older server to this configuration
+
+Before this version the uploaded files lived inside the backend container, and recreating it deletes them. Once, before the first update:
+
+```bash
+docker cp ecommerce-backend-prod:/app/images ./old-images
+```
+
+Then copy the new `docker-compose.prod.yml` and `nginx/` over, add `DOMAIN` (and `EDGE_MODE=plain` if something else already does HTTPS) to `.env`, start the stack, and put the files back:
+
+```bash
+tar -C old-images -cf - . | docker compose -f docker-compose.prod.yml exec -T backend tar -xf - -C /app/images
+```
+
+Dispute evidence was in `/app/dispute-evidence` and moves the same way.
 
 ### Restart a service
 

@@ -205,10 +205,7 @@ public class RefreshTokenService {
         HttpServletRequest request = servletAttributes.getRequest();
         String userAgent = request.getHeader("User-Agent");
         info.put("deviceInfo", buildDeviceInfo(userAgent));
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        info.put("ipAddress", forwardedFor != null && !forwardedFor.isBlank()
-                ? forwardedFor.split(",")[0].trim()
-                : request.getRemoteAddr());
+        info.put("ipAddress", request.getRemoteAddr());
         return info;
     }
 

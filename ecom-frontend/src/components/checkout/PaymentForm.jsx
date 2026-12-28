@@ -1,6 +1,7 @@
 import { Skeleton } from '@mui/material';
 import { PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
 import React, { useState } from 'react'
+import { langPath } from '../../utils/languagePath';
 
 const PaymentForm = ({clientSecret,totalPrice}) => {
 
@@ -27,7 +28,7 @@ const PaymentForm = ({clientSecret,totalPrice}) => {
             elements,
             clientSecret,
             confirmParams: {
-                return_url: `${import.meta.env.VITE_FRONTEND_URL}/en/checkout/order-confirm`, 
+                return_url: `${window.location.origin}${langPath("/checkout/order-confirm")}`,
             },
         });
         
