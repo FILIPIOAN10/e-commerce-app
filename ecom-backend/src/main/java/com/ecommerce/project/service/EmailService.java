@@ -97,7 +97,7 @@ public class EmailService {
                 "paymentMethod", order.getPayment() != null ? order.getPayment().getPaymentMethod() : "N/A",
                 "total", String.format("%.2f", order.getTotalAmount()),
                 "items", itemsHtml.toString(),
-                "trackLink", frontend.page("/orders/" + order.getOrderId())));
+                "trackLink", frontend.page("/track-order?order=" + order.getOrderId())));
 
         // Rethrows (via send) so the outbox dispatcher backs off and retries
         // rather than losing the confirmation.
@@ -121,7 +121,7 @@ public class EmailService {
                 "orderId", String.valueOf(order.getOrderId()),
                 "status", order.getOrderStatus(),
                 "message", statusMessage,
-                "trackLink", frontend.page("/orders/" + order.getOrderId())));
+                "trackLink", frontend.page("/track-order?order=" + order.getOrderId())));
 
         send(EmailMessage.to(toEmail,
                         "Order Status Update - #" + order.getOrderId() + " - " + order.getOrderStatus())

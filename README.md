@@ -425,6 +425,25 @@ Expected Result: The browser is moved to HTTPS with a valid certificate, and req
 
 Why it matters: the backend only ever saw nginx's address, so the five-a-minute sign-in limit was shared by the whole shop and one person could lock everybody out. The obvious fix, reading the first entry of `X-Forwarded-For`, trades that for no limit at all, because the visitor writes that entry. Tomcat now reads the header from the right and stops at the first address that is not a private one, which is the one nginx saw; the same setting makes the Google redirect address `https`. Four things were wrong only in the production build, so no test saw them: the API address came out as `/api/api`, social login was answered with the shop's own index page, the Stripe key was never passed to the build so the card form could not appear, and uploaded files lived inside the container that each deploy replaces. The image build now stops when the Stripe key is missing. nginx gets and renews its own Let's Encrypt certificate; with `EDGE_MODE=plain` it leaves HTTPS to whatever stands in front. Trade-off: a proxy that connects from a public address has to be listed by hand, or its visitors share one limit again. `RateLimitClientAddressTest` reads the setting from the production profile itself.
 
+16. An Honest Checkout (What the Customer Sees Is What Happened)
+What to test: That the amount on the Pay button is the amount charged, that the confirmation page only confirms orders that exist, and that someone without an account sees the full total and can follow the order.
+
+Prerequisites: App running with Stripe test keys, a signed-in customer, a coupon, a private window for the guest.
+
+Steps:
+
+Apply the coupon, choose Stripe and look at the button. Go back, remove the coupon and return to the payment.
+
+Pay with a test card, then reload the confirmation page.
+
+Open `/en/checkout/order-confirm?payment_intent=pi_1&redirect_status=failed`.
+
+In the private window, order something from `/en/guest-checkout`, changing the country on the way. Then open `/en/track-order` and search for the order, once with another email.
+
+Expected Result: The button follows the coupon and matches the charge in the Stripe dashboard. The order is confirmed with its number and total, and the reload shows the same order. The third page says that the payment failed. The guest sees shipping and VAT before ordering and lands on the order; with another email it is not found.
+
+Why it matters: the button showed the cart total while Stripe charged the total with discount, shipping and VAT. The confirmation page said "Payment Successful" whatever had happened, even for a refused card, and that hid a worse fault. Returning from Stripe loads the page again, the coupon was only in memory, so the order arrived without it, no longer matched the payment and was refused: the customer had paid, had no order, and read that all was well. The coupons and the address now cross in `localStorage`, tied to the payment, and the page has a different answer for a registered order, a refused card, a payment still in progress and a payment without an order; in the last case it asks the customer not to pay again and gives the payment reference. A new payment is opened on every visit to the step, because the old one kept its old amount. Reloading the checkout emptied the cart on screen, and the summary asked for prices without end; checkout now hands the server the cart first and prices it once. Guests get their total from the server through the same pricing code as the order, and look an order up by number and email; every miss gets the same answer, so the endpoint does not reveal which orders exist. An order or an address sent with the id of somebody else's address used to overwrite it; ids in those requests are now ignored. Trade-offs: leaving the payment step and returning leaves an unpaid payment behind in Stripe, where it is never charged; and an order placed from an account cannot be tracked without signing in. `GuestOrderFlowTest`, `StripePayment.test.jsx`, `PaymentConfirmation.test.jsx`, `GuestOrder.test.jsx` and `Checkout.test.jsx` cover this, and `stripeCheckout.spec.js` makes the whole trip in a browser with a stand-in for Stripe.
+
 ## Getting Started
  
 ### Prerequisites

@@ -1,33 +1,12 @@
 import { FormControl, FormControlLabel, Radio, RadioGroup } from '@mui/material'
-import React, { useEffect } from 'react'
+import React from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { addPaymentMethod } from '../../store/actions';
-import { useCreateCartMutation } from '../../store/api/cartApi';
-import toast from 'react-hot-toast';
 
 const PaymentMethod = () => {
 
     const dispatch = useDispatch();
-    const [createCart, { isLoading: isCreatingCart }] = useCreateCartMutation();
     const {paymentMethod} = useSelector((state) => state.payment);
-    const {cart,cartId} = useSelector((state) => state.carts);
-    const {errorMessage} = useSelector((state) => state.errors);
-
-
-    useEffect( () => {
-      if(cart.length > 0 && !cartId &&  !errorMessage && !isCreatingCart ){
-        const sendCartItems = cart.map((item) => {
-          return{
-            productId :item.productId,
-            quantity :item.quantity,
-          };
-        });
-        createCart(sendCartItems)
-            .unwrap()
-            .catch((error) => toast.error(error?.data?.message || "Failed to create cart"));
-      }
-
-    },[createCart, isCreatingCart, cartId, cart, errorMessage]);
     const paymentMethodHandler = (method) => {
       dispatch(addPaymentMethod(method));
     }

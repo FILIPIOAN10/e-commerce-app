@@ -74,18 +74,20 @@ async function apiRequest(path, options = {}) {
   return res
 }
 
-export async function loginAsAdmin() {
+export async function loginAs(username, password) {
   const res = await apiRequest('/auth/signin', {
     method: 'POST',
-    body: JSON.stringify({ username: 'admin', password: 'adminPass' }),
+    body: JSON.stringify({ username, password }),
   })
 
   if (!res.ok) {
-    throw new Error(`Admin login failed: ${res.status}`)
+    throw new Error(`Login as ${username} failed: ${res.status}`)
   }
 
   return res.json()
 }
+
+export const loginAsAdmin = () => loginAs('admin', 'adminPass')
 
 export async function createCategory(name) {
   const res = await apiRequest('/admin/categories', {
@@ -129,6 +131,30 @@ export async function createProduct(categoryId, product) {
 
   if (!res.ok) {
     throw new Error(`Create product failed: ${res.status}`)
+  }
+
+  return res.json()
+}
+
+export async function createCoupon(code, discountPercent) {
+  const res = await apiRequest('/admin/coupons', {
+    method: 'POST',
+    body: JSON.stringify({ code, discountPercent, expiryDate: '2099-12-31', maxUses: 100, active: true }),
+  })
+
+  if (!res.ok) {
+    throw new Error(`Create coupon failed: ${res.status}`)
+  }
+}
+
+export async function createAddress(address) {
+  const res = await apiRequest('/addresses', {
+    method: 'POST',
+    body: JSON.stringify(address),
+  })
+
+  if (!res.ok) {
+    throw new Error(`Create address failed: ${res.status}`)
   }
 
   return res.json()

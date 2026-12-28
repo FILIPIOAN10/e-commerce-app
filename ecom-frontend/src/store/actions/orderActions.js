@@ -1,7 +1,9 @@
 import toast from "react-hot-toast";
 import api from "../../api/api";
 import { langPath } from "../../utils/languagePath";
-import { removeKey, writeJson } from "../../utils/safeStorage";
+import { errorMessage } from "../../utils/errorMessage";
+import { completeCheckout, readPendingCheckout } from "../../utils/pendingCheckout";
+import { removeKey } from "../../utils/safeStorage";
 import { apiSlice } from "../api/apiSlice";
 
 // Mutations stay as thunks for now, but they refresh the list by
@@ -10,10 +12,9 @@ import { apiSlice } from "../api/apiSlice";
 // thunks be deleted.
 
 // Key a checkout attempt so a double-click or a retried request creates one
-// order, not two. A Stripe retry carries the same PaymentIntent id, which makes
-// the best natural key; fall back to a random id for cash-on-delivery.
-const checkoutIdempotencyKey = (payload) =>
-    payload?.pgPaymentId ||
+// order, not two. Only for cash on delivery: a Stripe order is keyed by its
+// PaymentIntent id.
+const checkoutIdempotencyKey = () =>
     (typeof crypto !== "undefined" && crypto.randomUUID
         ? crypto.randomUUID()
         : `co-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -79,29 +80,24 @@ export const estimateShipping = (addressId, cartTotal) => async (dispatch) => {
 export const placeGuestOrder = (payload, setLoading, navigate, toast) => async (dispatch) => {
     try {
         const { data } = await api.post("/public/orders/guest", payload, {
-            headers: { "Idempotency-Key": checkoutIdempotencyKey(payload) },
+            headers: { "Idempotency-Key": checkoutIdempotencyKey() },
         });
         setLoading(false);
         toast.success(`Order placed: #${data.orderId}`);
+        // The guest's cart lives in the browser: left there, it came back on the
+        // next visit and could be ordered twice.
+        removeKey("cartItems");
         dispatch({ type: "CLEAR_CART" });
-        navigate(langPath("/track-order"));
+        navigate(langPath("/track-order"), { state: { orderId: data.orderId, email: payload.email } });
     } catch (error) {
         setLoading(false);
-        toast.error(error?.response?.data?.message || "Failed to place guest order");
+        toast.error(errorMessage(error, "Failed to place guest order"));
     }
 };
 
-export const createStripePaymentSecret = (sendData) => async (dispatch) => {
-    try {
-        dispatch({ type: "IS_FETCHING" });
-        const { data } = await api.post("/order/stripe-client-secret", sendData);
-        dispatch({ type: "CLIENT_SECRET", payload: data });
-        writeJson("client-secret", data);
-        dispatch({ type: "IS_SUCCESS" });
-    } catch (error) {
-        toast.error(error?.response?.data?.message || "Failed to create client secret");
-    }
-};
+/** Opens a payment for the current cart: `{ clientSecret, amount, currency }`. */
+export const createStripePayment = async (checkout) =>
+    (await api.post("/order/stripe-client-secret", checkout)).data;
 
 /**
  * 409 on a checkout POST does not mean the payment failed — it means this
@@ -125,30 +121,29 @@ const postWithIdempotencyRetry = async (url, payload, key, attempts = 4) => {
     }
 };
 
-export const stripePaymentConfirmation = (sendData, setErrorMesssage, setLoadng, toast) => async (dispatch, getState) => {
-    try {
-        const { coupon: { appliedCoupons } } = getState();
-        const payload = { ...sendData };
-        if (appliedCoupons && appliedCoupons.length > 0) {
-            payload.couponCodes = appliedCoupons;
-        }
-        const response = await postWithIdempotencyRetry(
-            "/order/users/payments/online",
-            payload,
-            checkoutIdempotencyKey(payload)
-        );
-        if (response.data) {
-            removeKey("CHECKOUT_ADDRESS");
-            removeKey("cartItems");
-            removeKey("client-secret");
-            dispatch({ type: "REMOVE_CLIENT_SECRET_ADDRESS" });
-            dispatch({ type: "CLEAR_CART" });
-            dispatch({ type: "clearCoupon" });
-            toast.success("Order Accepted");
-        } else {
-            setErrorMesssage("Payment Failed. Please try again.");
-        }
-    } catch {
-        setErrorMesssage("Payment Failed. Please try again.");
-    }
+/**
+ * Turns a completed Stripe payment into an order, and returns it. Throws when
+ * the server refuses: by then the customer may have paid, so the caller has to
+ * say so instead of showing a success page. Safe to call again for the same
+ * payment, because the payment id is also the idempotency key.
+ */
+export const confirmStripeOrder = (paymentIntentId) => async (dispatch, getState) => {
+    const { auth, coupon } = getState();
+    const pending = readPendingCheckout(paymentIntentId);
+    const payload = {
+        addressId: pending?.addressId ?? auth.selectedUserCheckoutAddress?.addressId,
+        pgName: "Stripe",
+        pgPaymentId: paymentIntentId,
+        couponCodes: pending?.couponCodes ?? coupon.appliedCoupons ?? [],
+    };
+    const { data } = await postWithIdempotencyRetry("/order/users/payments/online", payload, paymentIntentId);
+
+    completeCheckout({ paymentIntentId, orderId: data.orderId, totalAmount: data.totalAmount });
+    removeKey("CHECKOUT_ADDRESS");
+    removeKey("cartItems");
+    dispatch({ type: "REMOVE_CHECKOUT_ADDRESS" });
+    dispatch({ type: "CLEAR_CART" });
+    dispatch({ type: "clearCoupon" });
+    dispatch(apiSlice.util.invalidateTags(["Order"]));
+    return data;
 };

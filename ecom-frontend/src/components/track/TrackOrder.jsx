@@ -1,12 +1,23 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { useSelector } from "react-redux";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { FaSearch, FaBoxOpen, FaTruck } from "react-icons/fa";
 import OrderTrackingModal from "../shared/OrderTrackingModal";
 import api from "../../api/api";
 import Skeleton from "../shared/Skeleton";
 import { BACKEND_URL } from "../../utils/backendUrl";
+import { errorMessage } from "../../utils/errorMessage";
 
 const TrackOrder = () => {
-    const [orderId, setOrderId] = useState("");
+    const { user } = useSelector((state) => state.auth);
+    const [searchParams] = useSearchParams();
+    // Set right after a guest order; the links in our emails carry the number only.
+    const placed = useLocation().state;
+    const linkedOrder = String(placed?.orderId ?? searchParams.get("order") ?? "");
+    const placedEmail = placed?.email ?? "";
+
+    const [orderId, setOrderId] = useState(linkedOrder);
+    const [email, setEmail] = useState(placedEmail);
     const [searchId, setSearchId] = useState(null);
     const [open, setOpen] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -14,21 +25,42 @@ const TrackOrder = () => {
     const [order, setOrder] = useState(null);
     const steps = ["Placed", "Packed", "Shipped", "Delivered"];
 
-    const handleSearch = async (e) => {
-        e.preventDefault();
-        if (!orderId.trim()) return;
-        setLoading(true);
+    // With an email: anybody's guest order. Without: the signed-in customer's own.
+    const search = useCallback(async (number, guestEmail) => {
         setError("");
         setOrder(null);
+        if (!/^\d{1,18}$/.test(number)) {
+            setError("Enter a valid order number");
+            return false;
+        }
+        setLoading(true);
         try {
-            const { data } = await api.get(`/orders/track/${orderId.trim()}`);
+            const { data } = guestEmail
+                ? await api.post("/public/orders/track", { orderId: Number(number), email: guestEmail })
+                : await api.get(`/orders/track/${number}`);
             setOrder(data);
-            setSearchId(Number(orderId.trim()));
-            setOpen(true);
+            return true;
         } catch (err) {
-            setError(err?.response?.data?.message || "Order not found");
+            setError(errorMessage(err, "Order not found"));
+            return false;
         } finally {
             setLoading(false);
+        }
+    }, []);
+
+    const signedIn = Boolean(user);
+    useEffect(() => {
+        if (linkedOrder && (placedEmail || signedIn)) search(linkedOrder, placedEmail);
+    }, [linkedOrder, placedEmail, signedIn, search]);
+
+    const handleSearch = async (e) => {
+        e.preventDefault();
+        const number = orderId.trim();
+        const found = await search(number, signedIn ? "" : email.trim());
+        // The dialog loads the order again through the account.
+        if (found && signedIn) {
+            setSearchId(Number(number));
+            setOpen(true);
         }
     };
 
@@ -41,11 +73,13 @@ const TrackOrder = () => {
                     </div>
                     <h1 className="text-3xl font-bold text-slate-800 dark:text-white mb-2">Track Your Order</h1>
                     <p className="text-gray-500 dark:text-gray-400 text-sm">
-                        Enter your order ID below to see the current status and tracking timeline.
+                        {signedIn
+                            ? "Enter your order ID below to see the current status and tracking timeline."
+                            : "Enter your order ID and the email you ordered with."}
                     </p>
                 </div>
 
-                <form onSubmit={handleSearch} className="flex gap-3 mb-6">
+                <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-3 mb-6">
                     <div className="flex-1 relative">
                         <input
                             type="text"
@@ -56,6 +90,17 @@ const TrackOrder = () => {
                         />
                         <FaSearch className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
                     </div>
+                    {!signedIn && (
+                        <input
+                            type="email"
+                            required
+                            aria-label="Email"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="Email used for the order"
+                            className="flex-1 border border-slate-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                        />
+                    )}
                     <button
                         type="submit"
                         disabled={loading || !orderId.trim()}
@@ -76,8 +121,16 @@ const TrackOrder = () => {
                         <FaBoxOpen className="text-4xl text-red-400 mx-auto mb-3" />
                         <p className="text-red-600 dark:text-red-400 font-medium">{error}</p>
                         <p className="text-gray-400 dark:text-gray-500 text-sm mt-1">
-                            Make sure you entered the correct Order ID and that the order belongs to your account.
+                            {signedIn
+                                ? "Make sure you entered the correct Order ID and that the order belongs to your account."
+                                : "Check the order ID and the email. If you ordered from an account, sign in first."}
                         </p>
+                    </div>
+                )}
+
+                {placedEmail && order && !loading && (
+                    <div role="status" className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 mb-4 text-sm text-green-800 dark:text-green-300">
+                        Order #{order.orderId} is placed. Keep this number: with your email, it opens this page again.
                     </div>
                 )}
 

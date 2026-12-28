@@ -58,6 +58,12 @@ public class RateLimitConfig {
                 // authenticated path, so this was the unmetered way in.
                 new RateLimitRule("guest-order", "POST", "/api/public/orders/guest", 5, oneMinute, RateLimitKeyType.IP),
 
+                // Asked again whenever the guest changes the cart or the country.
+                new RateLimitRule("guest-order-preview", "POST", "/api/public/orders/guest/preview", 30, oneMinute, RateLimitKeyType.IP),
+                // Order numbers are consecutive, so the email is the only secret:
+                // this is what stops somebody walking the numbers with one address.
+                new RateLimitRule("guest-order-track", "POST", "/api/public/orders/track", 10, oneMinute, RateLimitKeyType.IP),
+
                 // Codes are short and guessable, and the endpoint answers whether
                 // one exists. Keyed by user because it requires authentication.
                 new RateLimitRule("coupon-validate", "POST", "/api/coupons/validate", 10, oneMinute, RateLimitKeyType.USER),

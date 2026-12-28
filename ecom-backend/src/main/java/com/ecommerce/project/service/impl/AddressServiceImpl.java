@@ -41,6 +41,9 @@ public class AddressServiceImpl implements AddressService {
     @Override
     public AddressDTO createAddress(AddressDTO addressDTO, User user) {
         Address address = modelMapper.map(addressDTO, Address.class);
+        // Creating never updates: with an id from the request, save() is a merge
+        // and moves somebody else's address to this account.
+        address.setAddressId(null);
         address.setUser(user);
         return modelMapper.map(addressRepository.save(address), AddressDTO.class);
     }

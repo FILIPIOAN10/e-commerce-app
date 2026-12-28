@@ -48,6 +48,9 @@ class RateLimitCoverageTest {
             "POST, /api/public/contact",
             // Unauthenticated and writes orders, stock and coupon redemptions.
             "POST, /api/public/orders/guest",
+            "POST, /api/public/orders/guest/preview",
+            // Order numbers are consecutive and the email is the only secret.
+            "POST, /api/public/orders/track",
             // Authenticated, but answers whether a short guessable code exists.
             "POST, /api/coupons/validate",
             // The second factor. Unmatched paths are unlimited, so the absence
@@ -72,6 +75,7 @@ class RateLimitCoverageTest {
             "/api/auth/resend-verification, 3",
             "/api/public/contact, 3",
             "/api/public/orders/guest, 5",
+            "/api/public/orders/track, 10",
     })
     void mailAndGuestOrderCapsStayLow(String path, long expectedLimit) {
         RateLimitRule rule = ruleFor("POST", path).orElseThrow();
@@ -99,7 +103,8 @@ class RateLimitCoverageTest {
     void unauthenticatedRulesKeyOnIp() {
         List<String> unauthenticated = List.of(
                 "/api/auth/forgot-password", "/api/auth/resend-verification",
-                "/api/public/contact", "/api/public/orders/guest");
+                "/api/public/contact", "/api/public/orders/guest",
+                "/api/public/orders/guest/preview", "/api/public/orders/track");
 
         for (String path : unauthenticated) {
             RateLimitRule rule = ruleFor("POST", path).orElseThrow();

@@ -183,6 +183,8 @@ jobs:
         working-directory: ecom-frontend
         run: |
           echo "VITE_BACK_END_URL=http://localhost:8080" > .env
+          # Not a real key: stripeCheckout.spec.js puts its own Stripe in the page.
+          echo "VITE_STRIPE_PUBLISHABLE_KEY=pk_test_dummy" >> .env
 
       - name: Create CI .env
         id: create-env

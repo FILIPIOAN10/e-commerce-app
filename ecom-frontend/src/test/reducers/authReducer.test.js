@@ -11,7 +11,6 @@ describe('authReducer', () => {
     expect(state.user).toBeNull()
     expect(state.address).toEqual([])
     expect(state.selectedUserCheckoutAddress).toBeNull()
-    expect(state.clientSecret).toBeNull()
   })
 
   it('logs in a user', () => {
@@ -29,13 +28,11 @@ describe('authReducer', () => {
       user: { id: 1, username: 'admin' },
       address: [{ street: '123 Main' }],
       selectedUserCheckoutAddress: { city: 'NYC' },
-      clientSecret: 'secret123',
     }
     const state = authReducer(initialState, { type: 'LOG_OUT' })
     expect(state.user).toBeNull()
     expect(state.address).toEqual([])
     expect(state.selectedUserCheckoutAddress).toBeNull()
-    expect(state.clientSecret).toBeNull()
   })
 
   it('sets user address', () => {
@@ -54,14 +51,6 @@ describe('authReducer', () => {
   it('removes checkout address', () => {
     const initialState = { selectedUserCheckoutAddress: { city: 'NYC' } }
     const state = authReducer(initialState, { type: 'REMOVE_CHECKOUT_ADDRESS' })
-    expect(state.selectedUserCheckoutAddress).toBeNull()
-  })
-
-  it('sets and removes client secret', () => {
-    let state = authReducer(undefined, { type: 'CLIENT_SECRET', payload: 'secret123' })
-    expect(state.clientSecret).toBe('secret123')
-    state = authReducer(state, { type: 'REMOVE_CLIENT_SECRET_ADDRESS' })
-    expect(state.clientSecret).toBeNull()
     expect(state.selectedUserCheckoutAddress).toBeNull()
   })
 })
