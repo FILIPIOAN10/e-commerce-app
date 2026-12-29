@@ -24,6 +24,13 @@ updates:
       # collide. Patches within 2.x are still welcome.
       - dependency-name: "com.atlassian.oai:*"
         update-types: ["version-update:semver-major"]
+      # springdoc from 3.2.1 on needs Swagger 3.0, and the validator above is built
+      # on 2.2: one of the two always breaks. Lift both lines when it has a release
+      # for Swagger 3.0. In the weekly group this failed all the other updates too.
+      - dependency-name: "org.springdoc:*"
+        versions: [">=3.2.1"]
+      - dependency-name: "io.swagger.core.v3:*"
+        update-types: ["version-update:semver-major"]
 
   # npm dependencies
   - package-ecosystem: "npm"
