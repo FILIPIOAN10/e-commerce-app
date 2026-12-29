@@ -64,6 +64,7 @@ Optional but recommended:
 | `JWT_REFRESH_EXPIRATION_MS` | Refresh token lifetime (default 7 days) |
 | `EDGE_MODE` | `tls` (default) or `plain`, see section 4 |
 | `IMAGE_BASE_URL` | Public image URL (default `<FRONTEND_URL>/images`) |
+| `METRICS_SCRAPE_PASSWORD`, `ALERT_EMAIL_TO`, `COMPOSE_PROFILES` | Monitoring with alerts by email, see section 7 |
 | `GOOGLE_CLIENT_*`, `GITHUB_CLIENT_*` | Social login. Register `https://<domain>/login/oauth2/code/google` and `.../github` as the redirect addresses |
 
 ---
@@ -135,7 +136,7 @@ Required repository **variable** (Settings > Secrets and variables > Actions > V
 
 - `VITE_STRIPE_PUBLISHABLE_KEY`, the `pk_...` key. The build stops without it, because the shop would go live with a card form that never appears.
 
-The workflow only changes the image tags. `docker-compose.prod.yml` and the `nginx/` folder on the server are **not** updated by it: copy them over when they change, then run `docker compose -f docker-compose.prod.yml up -d --force-recreate nginx`.
+The workflow only changes the image tags. `docker-compose.prod.yml` and the `nginx/` and `monitoring/` folders on the server are **not** updated by it: copy them over when they change, then run `docker compose -f docker-compose.prod.yml up -d --force-recreate nginx` (and `prometheus alertmanager`, if you use them).
 
 ---
 
@@ -146,6 +147,28 @@ The workflow only changes the image tags. `docker-compose.prod.yml` and the `ngi
 ```bash
 docker compose -f docker-compose.prod.yml logs -f backend
 ```
+
+### Get an email when something breaks
+
+Prometheus and Alertmanager are in the compose file but off by default. To turn them on, copy the `monitoring/` folder next to `docker-compose.prod.yml` and add to `.env`:
+
+```bash
+METRICS_SCRAPE_PASSWORD=<a long random password>
+ALERT_EMAIL_TO=you@example.com
+COMPOSE_PROFILES=monitoring
+```
+
+Then start the stack again (`up -d`), and send yourself a test alert. The email takes about half a minute:
+
+```bash
+docker compose -f docker-compose.prod.yml exec alertmanager amtool alert add TestAlert --alertmanager.url=http://localhost:9093
+```
+
+If it does not come, the reason is in `docker compose -f docker-compose.prod.yml logs alertmanager`. The mail account is the shop's own (`SPRING_MAIL_*`).
+
+You are told when the backend is down, answers with errors or slowly, runs out of memory or database connections, when passwords are being guessed from several addresses, and when emails stay unsent. The rules are in `monitoring/alert-rules.yml`. Both pages are closed to the internet; to see them, open a tunnel with `ssh -L 9090:localhost:9090 -L 9093:localhost:9093 user@server` and go to `http://localhost:9090/alerts`.
+
+These run on the server they watch, so they cannot tell you that the whole server is down. For that, let a service outside it (UptimeRobot, for example) open `https://<domain>/actuator/health` every few minutes.
 
 ### Back up the database
 

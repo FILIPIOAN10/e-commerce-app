@@ -187,10 +187,9 @@ services:
       start_period: 30s
 
   # --- Observability -------------------------------------------------------
-  # Opt-in: `docker compose --profile monitoring up`. monitoring/ carried a
-  # scrape config, alert rules and a dashboard that no compose file ever ran,
-  # so none of it was reachable. Prometheus reaches the backend over the
-  # default network; /actuator/prometheus is permitAll for exactly this.
+  # Opt-in: `docker compose --profile monitoring up`. Prometheus reaches the
+  # backend over the default network and signs in to /actuator/prometheus with
+  # the account of its own that actuatorFilterChain gives it.
   prometheus:
     image: prom/prometheus:v3.1.0
     container_name: ecommerce-prometheus
@@ -208,6 +207,25 @@ services:
     depends_on:
       backend:
         condition: service_started
+    restart: unless-stopped
+
+  # Alerts at http://localhost:9093. To see the emails too, run a mail catcher
+  # (`npx maildev --smtp 1025`) and set ALERT_EMAIL_TO in .env.
+  alertmanager:
+    image: prom/alertmanager:v0.28.0
+    container_name: ecommerce-alertmanager
+    profiles: [monitoring]
+    entrypoint: ["/bin/sh", "/etc/alertmanager/start.sh"]
+    environment:
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+      MAIL_HOST: ${ALERT_MAIL_HOST:-host.docker.internal}
+      MAIL_PORT: ${ALERT_MAIL_PORT:-1025}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./monitoring/alertmanager-start.sh:/etc/alertmanager/start.sh:ro
+    ports:
+      - "9093:9093"
     restart: unless-stopped
 
   grafana:

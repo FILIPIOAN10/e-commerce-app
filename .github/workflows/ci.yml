@@ -52,6 +52,11 @@ jobs:
         working-directory: ecom-backend
         run: bash mvnw jacoco:check@check-service-layer -B
 
+      - name: Try the alert rules on their examples
+        run: >-
+          docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool
+          prom/prometheus:v3.1.0 test rules /m/alert-rules.test.yml
+
       - name: Upload JaCoCo report
         if: always()
         uses: actions/upload-artifact@v7
@@ -95,9 +100,9 @@ jobs:
         working-directory: ecom-frontend
         run: npm run lint
 
-      - name: Run Vitest
+      - name: Run Vitest (coverage may not drop)
         working-directory: ecom-frontend
-        run: npm run test
+        run: npm run test:coverage
 
       - name: Build
         working-directory: ecom-frontend

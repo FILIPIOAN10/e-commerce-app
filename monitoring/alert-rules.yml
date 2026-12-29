@@ -1,16 +1,31 @@
+# Checked two ways: AlertRulesTest (backend) fails if a rule names a metric the
+# shop does not publish, and alert-rules.test.yml holds examples for promtool.
 groups:
   - name: ecommerce
     rules:
+      - alert: BackendDown
+        expr: up{job="ecommerce-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: The shop's backend does not answer (or refuses METRICS_SCRAPE_PASSWORD)
+
+      # Summed over the pages: per page, twenty of them failing a little stay under the limit.
       - alert: HighErrorRate
-        expr: rate(http_server_requests_seconds_count{status=~"5.."}[5m]) > 0.05
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) > 0.05
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: High 5xx error rate
+          summary: More than 0.05 server errors (5xx) per second
 
+      # Not the notification sockets, which stay open as long as the page does. And
+      # only with some traffic: at night one slow request would be the whole p95.
       - alert: HighLatencyP95
-        expr: histogram_quantile(0.95, rate(http_server_requests_seconds_bucket[5m])) > 0.5
+        expr: >-
+          histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri!~"/actuator.*|/api/ws-notifications.*"}[5m]))) > 0.5
+          and sum(rate(http_server_requests_seconds_count{uri!~"/actuator.*|/api/ws-notifications.*"}[5m])) > 0.1
         for: 2m
         labels:
           severity: warning
@@ -25,18 +40,37 @@ groups:
         annotations:
           summary: Database connection pool usage above 80%
 
-      - alert: JVMMemoryUsageHigh
-        expr: jvm_memory_used_bytes / jvm_memory_max_bytes > 0.85
-        for: 2m
+      # The heap as a whole. Its young part fills up and empties all day long, and
+      # the pools outside the heap have no maximum (-1) to compare with.
+      - alert: JVMHeapUsageHigh
+        expr: sum(jvm_memory_used_bytes{area="heap"}) / sum(jvm_memory_max_bytes{area="heap"}) > 0.85
+        for: 5m
         labels:
           severity: warning
         annotations:
-          summary: JVM memory usage above 85%
+          summary: JVM heap usage above 85%
 
       - alert: FailedLoginBruteForce
-        expr: rate(security_failed_logins_total[5m]) > 0.2
+        expr: sum(rate(security_failed_logins_total[5m])) > 0.2
         for: 1m
         labels:
           severity: critical
         annotations:
           summary: Possible brute-force attack - high failed login rate
+
+      # A refund, an email or a chargeback warning that nobody will retry.
+      - alert: OutboxDeadLetters
+        expr: outbox_events{status="dead"} > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: A refund, email or notice failed for good (outbox_event where status = 'DEAD')
+
+      - alert: OutboxBacklog
+        expr: outbox_events{status="pending"} > 50
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Refunds and emails are piling up (mail server or Stripe unreachable?)

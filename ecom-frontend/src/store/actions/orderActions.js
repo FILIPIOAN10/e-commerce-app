@@ -56,15 +56,21 @@ export const getFilteredOrdersList = () => async (dispatch) => {
     }
 };
 
+let lastPreview = 0;
+
 export const previewOrder = (addressId) => async (dispatch, getState) => {
+    const thisPreview = ++lastPreview;
+    const { appliedCoupons } = getState().coupon;
+    // Answers can come back in another order, or after a coupon was added. An old
+    // one would take that coupon off and show, then charge, the full price.
+    const outdated = () => thisPreview !== lastPreview || getState().coupon.appliedCoupons !== appliedCoupons;
     try {
-        const { coupon: { appliedCoupons } } = getState();
-        const payload = { addressId, couponCodes: appliedCoupons };
-        const { data } = await api.post("/order/preview", payload);
+        const { data } = await api.post("/order/preview", { addressId, couponCodes: appliedCoupons });
+        if (outdated()) return;
         dispatch({ type: "orderSummarySuccess", payload: data });
     } catch (error) {
-        const msg = error?.response?.data?.message || "Failed to preview order";
-        if (toast) toast.error(msg);
+        if (outdated()) return;
+        toast.error(error?.response?.data?.message || "Failed to preview order");
     }
 };
 

@@ -5,6 +5,11 @@ global:
 rule_files:
   - 'alert-rules.yml'
 
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
 scrape_configs:
   - job_name: 'ecommerce-backend'
     metrics_path: '/actuator/prometheus'
@@ -12,8 +17,8 @@ scrape_configs:
     # local-profile credential, matching the dev default in
     # application-local.properties, in the same spirit as the dummy Stripe and
     # OAuth keys: it exists so `--profile monitoring` works out of the box and
-    # is not a secret. A real deployment sets METRICS_SCRAPE_PASSWORD on the
-    # backend and mounts its own prometheus.yml with the matching value.
+    # is not a secret. Production uses prometheus.prod.yml, which takes
+    # METRICS_SCRAPE_PASSWORD from .env.
     basic_auth:
       username: 'prometheus'
       password: 'dummy-scrape-password'

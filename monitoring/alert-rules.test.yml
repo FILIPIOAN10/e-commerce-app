@@ -1,0 +1,111 @@
+# Examples for the alerts. Run from the repository root:
+#   docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v3.1.0 test rules /m/alert-rules.test.yml
+rule_files:
+  - alert-rules.yml
+evaluation_interval: 1m
+
+tests:
+  - name: a backend that stops answering
+    interval: 1m
+    input_series:
+      - series: up{job="ecommerce-backend"}
+        values: 1x5 0x10
+    alert_rule_test:
+      - {eval_time: 4m, alertname: BackendDown, exp_alerts: []}
+      - eval_time: 10m
+        alertname: BackendDown
+        exp_alerts:
+          - exp_labels: {job: ecommerce-backend, severity: critical}
+            exp_annotations: {summary: "The shop's backend does not answer (or refuses METRICS_SCRAPE_PASSWORD)"}
+
+  - name: errors spread thinly over many pages are still an outage
+    interval: 1m
+    input_series:
+      - series: http_server_requests_seconds_count{uri="/a", status="500"}
+        values: 0+2x20
+      - series: http_server_requests_seconds_count{uri="/b", status="500"}
+        values: 0+2x20
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: More than 0.05 server errors (5xx) per second}
+
+  - name: one slow request at night, and an open notification socket, are not worth an email
+    interval: 1m
+    input_series:
+      - series: http_server_requests_seconds_bucket{uri="/api/public/products", le="0.5"}
+        values: 0x30
+      - series: http_server_requests_seconds_bucket{uri="/api/public/products", le="+Inf"}
+        values: 0x5 1x25
+      - series: http_server_requests_seconds_count{uri="/api/public/products"}
+        values: 0x5 1x25
+      - series: http_server_requests_seconds_bucket{uri="/api/ws-notifications/**", le="0.5"}
+        values: 0x30
+      - series: http_server_requests_seconds_bucket{uri="/api/ws-notifications/**", le="+Inf"}
+        values: 0+30x30
+      - series: http_server_requests_seconds_count{uri="/api/ws-notifications/**"}
+        values: 0+30x30
+    alert_rule_test:
+      - {eval_time: 9m, alertname: HighLatencyP95, exp_alerts: []}
+      - {eval_time: 20m, alertname: HighLatencyP95, exp_alerts: []}
+
+  - name: a shop that is slow for everybody
+    interval: 1m
+    input_series:
+      - series: http_server_requests_seconds_bucket{uri="/api/public/products", le="0.5"}
+        values: 0x30
+      - series: http_server_requests_seconds_bucket{uri="/api/public/products", le="1"}
+        values: 0+30x30
+      - series: http_server_requests_seconds_bucket{uri="/api/public/products", le="+Inf"}
+        values: 0+30x30
+      - series: http_server_requests_seconds_count{uri="/api/public/products"}
+        values: 0+30x30
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HighLatencyP95
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: p95 latency above 500ms}
+
+  - name: a full young generation in a heap with room to spare
+    interval: 1m
+    input_series:
+      - series: jvm_memory_used_bytes{area="heap", id="G1 Eden Space"}
+        values: 95x20
+      - series: jvm_memory_max_bytes{area="heap", id="G1 Eden Space"}
+        values: 100x20
+      - series: jvm_memory_used_bytes{area="heap", id="G1 Old Gen"}
+        values: 100x20
+      - series: jvm_memory_max_bytes{area="heap", id="G1 Old Gen"}
+        values: 900x20
+    alert_rule_test:
+      - {eval_time: 15m, alertname: JVMHeapUsageHigh, exp_alerts: []}
+
+  - name: guesses spread over the password and the second step
+    interval: 1m
+    input_series:
+      - series: security_failed_logins_total{step="password"}
+        values: 0+10x20
+      - series: security_failed_logins_total{step="two_factor"}
+        values: 0+5x20
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: FailedLoginBruteForce
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: Possible brute-force attack - high failed login rate}
+
+  - name: a refund that was given up on
+    interval: 1m
+    input_series:
+      - series: outbox_events{status="dead"}
+        values: 0x5 1x15
+    alert_rule_test:
+      - {eval_time: 4m, alertname: OutboxDeadLetters, exp_alerts: []}
+      - eval_time: 10m
+        alertname: OutboxDeadLetters
+        exp_alerts:
+          - exp_labels: {status: dead, severity: critical}
+            exp_annotations: {summary: "A refund, email or notice failed for good (outbox_event where status = 'DEAD')"}
