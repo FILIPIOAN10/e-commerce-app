@@ -327,7 +327,7 @@
         <dependency>
             <groupId>com.github.librepdf</groupId>
             <artifactId>openpdf</artifactId>
-            <version>3.0.5</version>
+            <version>4.0.1</version>
         </dependency>
         <!-- S3/MinIO file storage -->
         <dependency>
