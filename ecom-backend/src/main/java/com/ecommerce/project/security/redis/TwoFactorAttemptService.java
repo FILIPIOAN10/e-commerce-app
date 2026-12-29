@@ -1,6 +1,7 @@
 package com.ecommerce.project.security.redis;
 
-import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -33,7 +34,6 @@ import java.time.Duration;
  * share a budget, or a wrong password would spend the 2FA allowance.
  */
 @Service
-@RequiredArgsConstructor
 public class TwoFactorAttemptService {
 
     private static final int MAX_ATTEMPTS = 5;
@@ -41,6 +41,12 @@ public class TwoFactorAttemptService {
     private static final String KEY_PREFIX = "2fa_attempts:";
 
     private final StringRedisTemplate redisTemplate;
+    private final Counter failedCodes;
+
+    public TwoFactorAttemptService(StringRedisTemplate redisTemplate, MeterRegistry meterRegistry) {
+        this.redisTemplate = redisTemplate;
+        this.failedCodes = meterRegistry.counter("security.failed.logins", "step", "two_factor");
+    }
 
     public boolean isLocked(String username) {
         String attempts = redisTemplate.opsForValue().get(KEY_PREFIX + username);
@@ -53,6 +59,7 @@ public class TwoFactorAttemptService {
      * that an attacker keeps alive by continuing to guess.
      */
     public void recordFailedAttempt(String username) {
+        failedCodes.increment();
         String key = KEY_PREFIX + username;
         Long attempts = redisTemplate.opsForValue().increment(key);
         if (attempts != null && attempts == 1) {

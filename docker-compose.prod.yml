@@ -14,6 +14,8 @@
 #   * frontend        - static Vite build, served by nginx
 #   * nginx           - public edge: HTTPS with its own Let's Encrypt
 #                       certificate, or EDGE_MODE=plain behind another proxy
+#   * prometheus,     - watch the backend and email ALERT_EMAIL_TO. Started only
+#     alertmanager      with COMPOSE_PROFILES=monitoring in .env
 #
 # Security defaults:
 #   - Redis requires authentication
@@ -155,12 +157,59 @@ services:
     networks:
       - backend
 
+  # Both pages are for the server's owner, over an SSH tunnel:
+  #   ssh -L 9090:localhost:9090 -L 9093:localhost:9093 user@server
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: ecommerce-prometheus-prod
+    profiles: [monitoring]
+    # The configuration can read the password from a file, not from the environment.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        umask 077
+        printf '%s' "$${METRICS_SCRAPE_PASSWORD:?METRICS_SCRAPE_PASSWORD is required for monitoring}" > /prometheus/scrape-password
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=15d
+    environment:
+      METRICS_SCRAPE_PASSWORD: ${METRICS_SCRAPE_PASSWORD:-}
+    volumes:
+      - ./monitoring/prometheus.prod.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+    networks:
+      - backend
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.0
+    container_name: ecommerce-alertmanager-prod
+    profiles: [monitoring]
+    entrypoint: ["/bin/sh", "/etc/alertmanager/start.sh"]
+    environment:
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+      MAIL_HOST: ${SPRING_MAIL_HOST}
+      MAIL_PORT: ${SPRING_MAIL_PORT:-587}
+      MAIL_USERNAME: ${SPRING_MAIL_USERNAME}
+      MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD}
+    volumes:
+      - ./monitoring/alertmanager-start.sh:/etc/alertmanager/start.sh:ro
+      - alertmanager-data:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    restart: unless-stopped
+    networks:
+      - backend
+
 volumes:
   redis-data:
   postgres-data:
   product-images:
   dispute-evidence:
   acme-state:
+  prometheus-data:
+  alertmanager-data:
 
 networks:
   backend:

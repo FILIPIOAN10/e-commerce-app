@@ -66,6 +66,7 @@ public class AuthServiceImpl implements AuthService {
         String username = loginRequest.getUsername();
 
         if (loginAttemptService.isLocked(username)) {
+            loginAttemptService.recordBlockedAttempt();
             long minutesLeft = loginAttemptService.getLockTimeRemaining(username) / 60;
             throw new AccountLockedException("Account locked due to too many failed attempts. "
                     + "Try again in " + minutesLeft + " minutes.");
