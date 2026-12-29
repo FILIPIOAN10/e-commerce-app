@@ -11,6 +11,12 @@ updates:
     labels:
       - "dependencies"
       - "backend"
+    # One pull request a week for everything small, one each for the majors. A
+    # pull request per library filled the limit above, and from then on nothing
+    # new was proposed - security fixes included - until somebody merged one.
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
     ignore:
       # 3.x validates against com.networknt:json-schema-validator, which Spring AI
       # already pins to 3.0.1 with an incompatible API - the bump compiles but dies
@@ -39,6 +45,8 @@ updates:
         patterns:
           - "vitest"
           - "@vitest/*"
+      minor-and-patch:
+        update-types: ["minor", "patch"]
     ignore:
       # @vitejs/plugin-react 6.x requires vite ^8; this app is on vite 7. Lift this
       # together with the Vite 8 upgrade, not before - the mismatched pair produced
