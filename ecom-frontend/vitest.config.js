@@ -8,5 +8,14 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.js'],
     css: false,
+    coverage: {
+      // Every file, tested or not: counting only those a test loads hid the
+      // pages nobody had written a test for.
+      include: ['src/**/*.{js,jsx}'],
+      exclude: ['src/test/**'],
+      reporter: ['text-summary', 'html'],
+      // A floor just under today's numbers (50 / 43 / 41 / 50). Raise it with them.
+      thresholds: { lines: 49, branches: 41, functions: 40, statements: 48 },
+    },
   },
 })

@@ -36,8 +36,10 @@ const AddAddressForm = ({address, setOpenAddressModal}) => {
     const {btnLoader} = useSelector((state) => state.errors);
 
     const [countries, setCountries] = useState([]);
-    const [states, setStates] = useState([]);
-    const [cities, setCities] = useState([]);
+    // Each list with the choice it belongs to, so the regions of the previous
+    // country are never offered, or saved, for the new one.
+    const [loadedStates, setLoadedStates] = useState({});
+    const [loadedCities, setLoadedCities] = useState({});
     
     const {
         register,
@@ -51,6 +53,16 @@ const AddAddressForm = ({address, setOpenAddressModal}) => {
 
     const selectedCountryName = useWatch({ control, name: "country" });
     const selectedStateName = useWatch({ control, name: "state" });
+
+    // null while a list is on its way; empty when there is none to choose from.
+    const states = loadedStates.country === selectedCountryName ? loadedStates.names : null;
+    const cities = loadedCities.country === selectedCountryName && loadedCities.state === selectedStateName
+        ? loadedCities.names
+        : null;
+    // Some countries have no regions, and the city list comes from the server.
+    // A required list with nothing in it would leave the form impossible to save.
+    const typeState = Boolean(selectedCountryName) && states?.length === 0;
+    const typeCity = typeState || (Boolean(selectedStateName) && cities?.length === 0);
 
     const onSaveAddressHandler = async (data) => {
         dispatch(addUpdateUserAddress(
@@ -96,81 +108,69 @@ const AddAddressForm = ({address, setOpenAddressModal}) => {
     }, []);
 
     useEffect(() => {
+        if (!selectedCountryName) return;
         let isMounted = true;
-        if (selectedCountryName) {
-            loadCountryState().then(({ Country, State }) => {
-                if (!isMounted) return;
-                const countryObj = Country.getAllCountries().find(c => c.name === selectedCountryName);
-                if (countryObj) {
-                    const countryStates = State.getStatesOfCountry(countryObj.isoCode).map(s => s.name);
-                    setStates(countryStates);
-
-                    if (address?.addressId && address.country === selectedCountryName) {
-                        setValue("state", address.state);
-                    } else {
-                        setValue("state", "");
-                        setValue("city", "");
-                        setCities([]);
-                    }
-                }
-            });
-        } else {
-            setStates([]);
-            setCities([]);
-        }
+        loadCountryState().then(({ Country, State }) => {
+            if (!isMounted) return;
+            const country = Country.getAllCountries().find(c => c.name === selectedCountryName);
+            const names = country ? State.getStatesOfCountry(country.isoCode).map(s => s.name) : [];
+            setLoadedStates({ country: selectedCountryName, names });
+        });
         return () => { isMounted = false; };
-    }, [selectedCountryName, address, setValue]);
+    }, [selectedCountryName]);
 
     useEffect(() => {
+        if (!selectedStateName || !selectedCountryName) return;
         let isMounted = true;
-        if (selectedStateName && selectedCountryName) {
-            loadCountryState().then(async ({ Country, State }) => {
-                if (!isMounted) return;
-                const countryObj = Country.getAllCountries().find(c => c.name === selectedCountryName);
-                if (!countryObj) return;
-                const stateObj = State.getStatesOfCountry(countryObj.isoCode)
-                    .find(s => s.name === selectedStateName);
-                if (!stateObj) return;
+        loadCountryState().then(async ({ Country, State }) => {
+            const country = Country.getAllCountries().find(c => c.name === selectedCountryName);
+            const state = country && State.getStatesOfCountry(country.isoCode)
+                .find(s => s.name === selectedStateName);
+            if (!isMounted || !state) return;
 
-                // The city list is the one piece too large to ship to the browser.
-                // Codes rather than names, because they are stable and the backend
-                // dataset is keyed on them.
-                try {
-                    const { data } = await api.get("/public/geo/cities", {
-                        params: { country: countryObj.isoCode, state: stateObj.isoCode },
-                    });
-                    if (!isMounted) return;
-                    setCities(Array.isArray(data) ? data : []);
-                } catch {
-                    // An unreachable lookup must not block the form: city stays
-                    // empty and the customer can still save the address, which is
-                    // better than a dropdown that never populates and no way past it.
-                    if (!isMounted) return;
-                    setCities([]);
-                }
-
-                if (!isMounted) return;
-                if (address?.addressId && address.state === selectedStateName) {
-                    setValue("city", address.city);
-                } else {
-                    setValue("city", "");
-                }
-            });
-        } else {
-            setCities([]);
-        }
+            // The city list is the one piece too large to ship to the browser.
+            // Codes rather than names, because they are stable and the backend
+            // dataset is keyed on them.
+            let names = [];
+            try {
+                const { data } = await api.get("/public/geo/cities", {
+                    params: { country: country.isoCode, state: state.isoCode },
+                });
+                names = Array.isArray(data) ? data : [];
+            } catch {
+                // An unreachable lookup must not block the form: the city is typed.
+            }
+            if (isMounted) setLoadedCities({ country: selectedCountryName, state: selectedStateName, names });
+        });
         return () => { isMounted = false; };
-    }, [selectedStateName, selectedCountryName, address, setValue]);
+    }, [selectedStateName, selectedCountryName]);
 
-    useEffect (() => {
-        if(address?.addressId) {
-            setValue("buildingName", address?.buildingName);
-            setValue("street", address?.street);
-            setValue("pincode", address?.pincode);
-            setValue("country", address?.country); 
+    // Each of the three once its list is on the page, not before: a <select> ignores
+    // a value it has no option for, so a saved address had to be chosen again.
+    useEffect(() => {
+        if (address?.addressId && countries.length > 0) setValue("country", address.country);
+    }, [countries, address, setValue]);
+
+    useEffect(() => {
+        const saved = address?.addressId && address.country === loadedStates.country;
+        setValue("state", saved ? address.state : "");
+        setValue("city", saved && !loadedStates.names?.length ? address.city : "");
+    }, [loadedStates, address, setValue]);
+
+    useEffect(() => {
+        const saved = address?.addressId && address.country === loadedCities.country
+            && address.state === loadedCities.state;
+        setValue("city", saved ? address.city : "");
+    }, [loadedCities, address, setValue]);
+
+    useEffect(() => {
+        if (address?.addressId) {
+            setValue("buildingName", address.buildingName);
+            setValue("street", address.street);
+            setValue("pincode", address.pincode);
         }
     }, [address, setValue]);
-        
+
     return (
         <div className="">
             <form onSubmit={handleSubmit(onSaveAddressHandler)} className="">
@@ -204,29 +204,59 @@ const AddAddressForm = ({address, setOpenAddressModal}) => {
                         errors={errors}
                     />
 
-                    <SelectField
-                        label="State / Region"
-                        required
-                        id="state"
-                        options={states}
-                        placeholder="Select State"
-                        message="*State is required"
-                        disabled={!selectedCountryName}
-                        register={register}
-                        errors={errors}
-                    />
+                    {typeState ? (
+                        <InputField
+                            key="state-typed"
+                            label="State / Region"
+                            required
+                            id="state"
+                            type="text"
+                            message="*State is required"
+                            placeHolder="Enter State or Region"
+                            register={register}
+                            errors={errors}
+                        />
+                    ) : (
+                        <SelectField
+                            key="state-chosen"
+                            label="State / Region"
+                            required
+                            id="state"
+                            options={states ?? []}
+                            placeholder="Select State"
+                            message="*State is required"
+                            disabled={!selectedCountryName}
+                            register={register}
+                            errors={errors}
+                        />
+                    )}
 
-                    <SelectField
-                        label="City"
-                        required
-                        id="city"
-                        options={cities}
-                        placeholder="Select City"
-                        message="*City is required"
-                        disabled={!selectedStateName}
-                        register={register}
-                        errors={errors}
-                    />
+                    {typeCity ? (
+                        <InputField
+                            key="city-typed"
+                            label="City"
+                            required
+                            id="city"
+                            type="text"
+                            message="*City is required"
+                            placeHolder="Enter City"
+                            register={register}
+                            errors={errors}
+                        />
+                    ) : (
+                        <SelectField
+                            key="city-chosen"
+                            label="City"
+                            required
+                            id="city"
+                            options={cities ?? []}
+                            placeholder="Select City"
+                            message="*City is required"
+                            disabled={!selectedStateName}
+                            register={register}
+                            errors={errors}
+                        />
+                    )}
 
                     <InputField
                         label="Street"

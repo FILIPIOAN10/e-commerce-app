@@ -13,11 +13,10 @@ export const addUpdateUserAddress =
         dispatch(getUserAddresses());
         toast.success("Address saved successfully");
         dispatch({ type: "IS_SUCCESS" });
+        setOpenAddressModal(false);
     } catch (error) {
         toast.error(error?.response?.data?.message || "Internal Server Error");
         dispatch({ type: "IS_ERROR", payload: null });
-    } finally {
-        setOpenAddressModal(false);
     }
 };
 

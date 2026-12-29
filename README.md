@@ -172,12 +172,12 @@ The stack is containerized with **Docker Compose** and uses **PostgreSQL + pgvec
 |---|---|
 | Flyway Migrations | 35 versioned migrations with `ddl-auto=validate` drift detection |
 | Redis Caching | Nine named caches with per-cache TTLs and transaction-aware eviction |
-| Observability | Actuator + Micrometer/Prometheus metrics, Grafana dashboard, alert rules, JSON logging |
-| Docker Compose | Eight-service local stack: Postgres+pgvector, Redis, Vault, vault-init, backend, frontend, Prometheus, Grafana |
-| Integration Testing | 97 backend test classes on Testcontainers Postgres + Redis, with RestAssured and OpenAPI request validation |
+| Observability | Actuator + Micrometer/Prometheus metrics, Grafana dashboard, alert rules emailed through Alertmanager, JSON logging |
+| Docker Compose | Local stack: Postgres+pgvector, Redis, Vault, vault-init, backend, frontend, Prometheus, Grafana, and Alertmanager with the `monitoring` profile |
+| Integration Testing | 114 backend test classes on Testcontainers Postgres + Redis, with RestAssured and OpenAPI request validation |
 | Frontend & E2E Testing | Vitest component suites, eight Playwright specs, and a Selenium page-object suite |
 | CI/CD | Five GitHub Actions workflows — CI, CodeQL, GHCR build-push, deploy, Selenium — plus gitleaks and Dependabot |
-| Coverage Gate | JaCoCo enforcing ≥60% line coverage on the service layer at `verify` |
+| Coverage Gate | JaCoCo enforcing ≥60% line coverage on the service layer at `verify`; Vitest refusing a drop below 49% of the lines of the whole frontend |
 | API Documentation | SpringDoc OpenAPI with Swagger UI and a Postman collection |
 
 
@@ -443,6 +443,23 @@ In the private window, order something from `/en/guest-checkout`, changing the c
 Expected Result: The button follows the coupon and matches the charge in the Stripe dashboard. The order is confirmed with its number and total, and the reload shows the same order. The third page says that the payment failed. The guest sees shipping and VAT before ordering and lands on the order; with another email it is not found.
 
 Why it matters: the button showed the cart total while Stripe charged the total with discount, shipping and VAT. The confirmation page said "Payment Successful" whatever had happened, even for a refused card, and that hid a worse fault. Returning from Stripe loads the page again, the coupon was only in memory, so the order arrived without it, no longer matched the payment and was refused: the customer had paid, had no order, and read that all was well. The coupons and the address now cross in `localStorage`, tied to the payment, and the page has a different answer for a registered order, a refused card, a payment still in progress and a payment without an order; in the last case it asks the customer not to pay again and gives the payment reference. A new payment is opened on every visit to the step, because the old one kept its old amount. Reloading the checkout emptied the cart on screen, and the summary asked for prices without end; checkout now hands the server the cart first and prices it once. Guests get their total from the server through the same pricing code as the order, and look an order up by number and email; every miss gets the same answer, so the endpoint does not reveal which orders exist. An order or an address sent with the id of somebody else's address used to overwrite it; ids in those requests are now ignored. Trade-offs: leaving the payment step and returning leaves an unpaid payment behind in Stripe, where it is never charged; and an order placed from an account cannot be tracked without signing in. `GuestOrderFlowTest`, `StripePayment.test.jsx`, `PaymentConfirmation.test.jsx`, `GuestOrder.test.jsx` and `Checkout.test.jsx` cover this, and `stripeCheckout.spec.js` makes the whole trip in a browser with a stand-in for Stripe.
+
+17. Alerts That Arrive (Monitoring With Somebody at the Other End)
+What to test: That a fault in production sends an email, and that every rule can fire at all.
+
+Prerequisites: The production stack with `METRICS_SCRAPE_PASSWORD`, `ALERT_EMAIL_TO` and `COMPOSE_PROFILES=monitoring` in `.env` (see `docs/deployment.md`).
+
+Steps:
+
+Stop the backend with `docker compose -f docker-compose.prod.yml stop backend`, wait three minutes, start it again.
+
+Send a test alert with `docker compose -f docker-compose.prod.yml exec alertmanager amtool alert add TestAlert --alertmanager.url=http://localhost:9093`.
+
+Run `docker run --rm -v "$PWD/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v3.1.0 test rules /m/alert-rules.test.yml`.
+
+Expected Result: An email "ALERT: BackendDown", then "OK again". An email "ALERT: TestAlert" within a minute. The rule examples pass.
+
+Why it matters: the rules existed, and nobody would ever have heard of them. Prometheus had no Alertmanager to pass an alert to, production had no Prometheus, and two of the five rules asked for metrics the backend did not produce: failed sign-ins were not counted, and response times had no histogram to take a percentile from. A rule on a metric that does not exist is not an error in Prometheus, it is silence. `AlertRulesTest` therefore reads the rules file, takes the metric names out of it and looks for each on the real `/actuator/prometheus` page, and the examples in `alert-rules.test.yml` check the arithmetic; CI runs both. Attempts against a locked account count as failed sign-ins too, or an attack would go quiet as soon as the lock worked; the rule is about guessing from several addresses at once, since a single one is already held to five tries a minute. Two new rules watch the outbox, where a confirmation email that failed for good used to stay unnoticed. The frontend had the same kind of false comfort: its coverage was measured only over the files some test had loaded. Counted over all of them it was 23%; it is now 50%, with a floor in CI. The new tests go through the real API client, with only the network replaced (`fakeServer.js`), and found faults on the way: a saved address opened without its country and city; a country without regions could not be used at all; a refused address, or a refused seller, closed the form and lost what was typed; a category the server refused to delete vanished from the list; and a failed image upload left its button blocked. The browser tests, repeated, gave one more: the price asked for as the checkout opens could arrive after a coupon was applied, and quietly took it off, so the customer paid in full; an answer that is no longer the latest is now ignored. Trade-off: Prometheus runs on the server it watches, so it cannot report that the whole server is down; that takes a check from outside.
 
 ## Getting Started
  

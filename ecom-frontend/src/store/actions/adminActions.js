@@ -63,7 +63,7 @@ export const addNewProductFromDashboard =
             setOpen(false);
             dispatch(apiSlice.util.invalidateTags(["Product"]));
         } catch (error) {
-            toast.error(error?.response?.data?.description || "Product creation failed");
+            toast.error(error?.response?.data?.description || error?.response?.data?.message || "Product creation failed");
         } finally {
             setLoader(false);
         }
@@ -77,12 +77,12 @@ export const updateProductImageFromDashboard =
             const endpoint = isAdmin ? "/admin/products/" : "/seller/products/";
             await api.put(`${endpoint}${productId}/image`, formData);
             toast.success("Image update successful");
-            setLoader(false);
             setOpen(false);
             dispatch(apiSlice.util.invalidateTags(["Product"]));
         } catch (error) {
-
-            toast.error(error?.response?.data?.description || "Product Image upload failed");
+            toast.error(error?.response?.data?.description || error?.response?.data?.message || "Product Image upload failed");
+        } finally {
+            setLoader(false);
         }
 };
 
@@ -137,11 +137,13 @@ export const createCategoryDashboardAction =
 export const deleteCategoryDashboardAction =
     (setOpen, categoryID, toast) => async (dispatch) => {
         try {
-            dispatch({ type: "DELETE_CATEGORY_SUCCESS", payload: categoryID });
             dispatch({ type: "CATEGORY_LOADER" });
 
             await api.delete(`/admin/categories/${categoryID}`);
 
+            // Only now: a category that still has products is refused, and the
+            // row used to disappear all the same until the page was reloaded.
+            dispatch({ type: "DELETE_CATEGORY_SUCCESS", payload: categoryID });
             dispatch({ type: "CATEGORY_SUCCESS" });
 
             toast.success("Category Delete Successful");
@@ -163,6 +165,7 @@ export const addNewDashboardSeller =
             await api.post("/auth/signup", sendData);
             reset();
             toast.success("Seller registered successfully!");
+            setOpen(false);
 
             dispatch(apiSlice.util.invalidateTags(["Seller"]));
         } catch (err) {
@@ -173,7 +176,6 @@ export const addNewDashboardSeller =
             );
         } finally {
             setLoader(false);
-            setOpen(false);
         }
     };
 
