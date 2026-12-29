@@ -5,6 +5,7 @@ import com.ecommerce.project.service.currency.CurrencyService;
 import com.ecommerce.project.service.geo.CityCatalog;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientProperties;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,6 +29,7 @@ public class PublicReferenceController extends BaseController {
 
     private final CurrencyService currencyService;
     private final CityCatalog cityCatalog;
+    private final OAuth2ClientProperties socialLogins;
 
     /**
      * Mints the CSRF cookie and nothing else.
@@ -48,6 +50,13 @@ public class PublicReferenceController extends BaseController {
     @GetMapping("/csrf")
     public ResponseEntity<Void> csrfCookie() {
         return ResponseEntity.noContent().build();
+    }
+
+    /** The social logins this shop has keys for, so the login page shows only those. */
+    @Tag(name = "Authentication")
+    @GetMapping("/auth-providers")
+    public ResponseEntity<List<String>> authProviders() {
+        return ok(socialLogins.getRegistration().keySet().stream().sorted().toList());
     }
 
     /**

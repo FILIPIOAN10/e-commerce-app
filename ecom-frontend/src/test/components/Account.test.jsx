@@ -64,7 +64,15 @@ describe('Login', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Login' }))
 
     expect(await screen.findByText('*UserName is required')).toBeInTheDocument()
-    expect(requests).toHaveLength(0)
+    expect(requests.sent('POST')).toHaveLength(0)
+  })
+
+  it('offers only the social logins the shop has keys for', async () => {
+    fakeServer({ 'GET /public/auth-providers': ['google'] })
+    renderPage('/en/login', <LogIn />, '/en/login')
+
+    expect(await screen.findByRole('link', { name: 'Login with Google' })).toHaveAttribute('href', expect.stringMatching(/\/oauth2\/authorization\/google$/))
+    expect(screen.queryByRole('link', { name: 'Login with GitHub' })).not.toBeInTheDocument()
   })
 })
 
