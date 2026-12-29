@@ -65,7 +65,7 @@ Optional but recommended:
 | `EDGE_MODE` | `tls` (default) or `plain`, see section 4 |
 | `IMAGE_BASE_URL` | Public image URL (default `<FRONTEND_URL>/images`) |
 | `METRICS_SCRAPE_PASSWORD`, `ALERT_EMAIL_TO`, `COMPOSE_PROFILES` | Monitoring with alerts by email, see section 7 |
-| `GOOGLE_CLIENT_*`, `GITHUB_CLIENT_*` | Social login. Register `https://<domain>/login/oauth2/code/google` and `.../github` as the redirect addresses |
+| `GOOGLE_CLIENT_*`, `GITHUB_CLIENT_*` | Social login. A provider without both its id and its secret is off, and its button is not shown. Register `https://<domain>/login/oauth2/code/google` and `.../github` as the redirect addresses |
 
 ---
 

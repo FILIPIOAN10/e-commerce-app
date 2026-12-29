@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import LangLink from "../shared/LangLink";
@@ -14,6 +14,7 @@ import { FcGoogle } from "react-icons/fc";
 import Verify2FALogin from "./Verify2FALogin";
 import { writeJson } from "../../utils/safeStorage";
 import { BACKEND_URL } from "../../utils/backendUrl";
+import api from "../../api/api";
 
 
 const LogIn = () => {
@@ -26,7 +27,19 @@ const LogIn = () => {
     const [needs2FA, setNeeds2FA] = useState(false);
     const [temp2FAToken, setTemp2FAToken] = useState(null);
     const [loginEmail, setLoginEmail] = useState(null);
+    const [socialLogins, setSocialLogins] = useState([]);
     const dispatch = useDispatch();
+
+    // Only the ones the shop has keys for. Without an answer none is offered:
+    // the form above works without them.
+    useEffect(() => {
+        let isMounted = true;
+        api.get("/public/auth-providers")
+            .then(({ data }) => { if (isMounted) setSocialLogins(data); })
+            .catch(() => {});
+        return () => { isMounted = false; };
+    }, []);
+
     const {
         register,
         handleSubmit,
@@ -138,15 +151,15 @@ const LogIn = () => {
                 {/* OAUTH SECTION */}
                 <div className="flex flex-col gap-2 mt-2">
 
-                    <a
+                    {socialLogins.includes("github") && <a
                         href={`${BACKEND_URL}/oauth2/authorization/github`}
                         className="w-full flex items-center justify-center gap-2 bg-black text-white py-2 rounded-md hover:opacity-80 transition font-medium"
                     >
                         <FaGithub className="text-xl" />
                         <span>Login with GitHub</span>
-                    </a>
+                    </a>}
 
-                    <a
+                    {socialLogins.includes("google") && <a
                         href={`${BACKEND_URL}/oauth2/authorization/google`}
                         className="w-full flex items-center justify-center gap-2 bg-red-500 text-white py-2 rounded-md hover:opacity-80 transition font-medium"
                     >
@@ -155,7 +168,7 @@ const LogIn = () => {
                             <FcGoogle className="text-lg" />
                         </div>
                         <span>Login with Google</span>
-                    </a>
+                    </a>}
 
                 </div>
 

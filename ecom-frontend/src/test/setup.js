@@ -1,5 +1,10 @@
 import '@testing-library/jest-dom'
+import { configure } from '@testing-library/react'
 import { beforeEach } from 'vitest'
+
+// How long findBy and waitFor wait, for the same reason as testTimeout in
+// vitest.config.js.
+configure({ asyncUtilTimeout: 5000 })
 
 // Polyfill matchMedia for components that use it
 if (!window.matchMedia) {
